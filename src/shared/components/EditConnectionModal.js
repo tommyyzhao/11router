@@ -24,6 +24,8 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
   const [cloudflareData, setCloudflareData] = useState({ accountId: "" });
   const [awsData, setAwsData] = useState({ profile: "", region: "", accessKeyId: "", sessionToken: "" });
   const [clearAwsSessionToken, setClearAwsSessionToken] = useState(false);
+  const [mistralConsoleCookie, setMistralConsoleCookie] = useState("");
+  const [removeMistralConsoleCookie, setRemoveMistralConsoleCookie] = useState(false);
   const [region, setRegion] = useState("");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
@@ -66,6 +68,8 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
         const savedRegion = connection.providerSpecificData?.region || providerCfg.defaultRegion || providerCfg.regions[0]?.id || "";
         setRegion(savedRegion);
       }
+      setMistralConsoleCookie("");
+      setRemoveMistralConsoleCookie(false);
       setTestResult(null);
       setValidationResult(null);
     }
@@ -74,6 +78,7 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
   const isOAuth = connection?.authType === "oauth";
   const isAzure = connection?.provider === "azure";
   const isCloudflareAi = connection?.provider === "cloudflare-ai";
+  const isMistral = connection?.provider === "mistral";
   const usesAwsCredentialForm = AI_PROVIDERS?.[connection?.provider]?.credentialForm === "aws";
   const isCompatible = connection
     ? (isOpenAICompatibleProvider(connection.provider) || isAnthropicCompatibleProvider(connection.provider))
@@ -198,7 +203,23 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
       if (providerRegions && region) {
         updates.providerSpecificData = buildRegionSpecificData();
       }
-      
+      // Mistral console session cookie (admin.mistral.ai): blank keeps the
+      // saved cookie, a pasted value replaces it, null explicitly removes it.
+      if (isMistral) {
+        const trimmedCookie = mistralConsoleCookie.trim();
+        if (trimmedCookie) {
+          updates.providerSpecificData = {
+            ...(updates.providerSpecificData || {}),
+            adminSessionCookie: trimmedCookie,
+          };
+        } else if (removeMistralConsoleCookie) {
+          updates.providerSpecificData = {
+            ...(updates.providerSpecificData || {}),
+            adminSessionCookie: null,
+          };
+        }
+      }
+
       await onSave(updates);
     } finally {
       setSaving(false);
@@ -253,6 +274,34 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
               </Badge>
             )}
           </>
+        )}
+
+        {isMistral && (
+          <div className="bg-sidebar/50 p-4 rounded-lg border border-accent/20">
+            <h3 className="font-semibold mb-3 text-sm">Mistral Console Session (optional)</h3>
+            <div className="flex flex-col gap-3">
+              <Input
+                label="Console session cookie"
+                type="password"
+                value={mistralConsoleCookie}
+                onChange={(e) => {
+                  setMistralConsoleCookie(e.target.value);
+                  if (e.target.value) setRemoveMistralConsoleCookie(false);
+                }}
+                placeholder="ory_session_...; csrftoken=..."
+                hint="Paste a fresh admin.mistral.ai session cookie to show the monthly budget on the Quota Tracker. Leave blank to keep the saved cookie."
+                disabled={removeMistralConsoleCookie}
+              />
+              <label className="flex items-center gap-2 text-sm text-text-muted">
+                <input
+                  type="checkbox"
+                  checked={removeMistralConsoleCookie}
+                  onChange={(e) => setRemoveMistralConsoleCookie(e.target.checked)}
+                />
+                Remove saved cookie (falls back to local spend)
+              </label>
+            </div>
+          </div>
         )}
 
         {isAzure && (

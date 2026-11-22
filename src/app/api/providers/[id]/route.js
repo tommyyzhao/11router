@@ -136,12 +136,20 @@ export async function PUT(request, { params }) {
       if (isAwsCredential && incomingProviderSpecificData.sessionToken === "") {
         delete incomingProviderSpecificData.sessionToken;
       }
+      // Mistral console cookie follows the same convention: "" keeps the
+      // stored session cookie; null removes it.
+      if (existing.provider === "mistral" && incomingProviderSpecificData.adminSessionCookie === "") {
+        delete incomingProviderSpecificData.adminSessionCookie;
+      }
       updateData.providerSpecificData = {
         ...(existing.providerSpecificData || {}),
         ...incomingProviderSpecificData,
       };
       if (isAwsCredential && incomingProviderSpecificData.sessionToken === null) {
         delete updateData.providerSpecificData.sessionToken;
+      }
+      if (existing.provider === "mistral" && incomingProviderSpecificData.adminSessionCookie === null) {
+        delete updateData.providerSpecificData.adminSessionCookie;
       }
 
       if (proxyConfig.hasAnyProxyField) {
