@@ -77,8 +77,14 @@ const USAGE_HANDLERS = {
   cursor: (c) => getCursorUsage(c.accessToken, c.providerSpecificData, c.proxyOptions),
   // OAuth WorkOS JWT (workos: prefix) or plain ClinePass API key — same usage-limits URL.
   clinepass: (c) => getClinepassUsage(c.accessToken, c.apiKey, c.proxyOptions),
-  // No public quota HTTP for personal keys — credential health + local-spend rows.
-  mistral: (c) => getMistralUsage(c.apiKey, c.proxyOptions),
+  // No public quota HTTP on api.mistral.ai for personal keys: plan info +
+  // per-minute rate-limit probe + admin-console budget rows (optional
+  // stored session cookie); local-spend rows enrich at the route level.
+  mistral: (c) =>
+    getMistralUsage(c.apiKey, c.providerSpecificData, c.proxyOptions, {
+      force: c.force === true,
+      connectionId: c.id,
+    }),
 };
 
 // Qoder intl/CN share one usage path: PATs must be exchanged to a job token
