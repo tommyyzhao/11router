@@ -84,6 +84,7 @@ const USAGE_HANDLERS = {
     getMistralUsage(c.apiKey, c.providerSpecificData, c.proxyOptions, {
       force: c.force === true,
       connectionId: c.id,
+      isActive: c.isActive,
     }),
 };
 
@@ -115,5 +116,6 @@ export async function getUsageForProvider(connection, proxyOptions = null, optio
     providerDataWithProjectId,
     proxyOptions,
     force: options.force === true,
+    isActive: connection.isActive,
   });
 }

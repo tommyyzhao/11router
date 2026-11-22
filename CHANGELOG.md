@@ -1,6 +1,7 @@
 # Unreleased
 
 ## Fixes
+- **Mistral**: Inactive connections no longer spend live upstream usage calls from the Quota Tracker — disabled cards skip the health/plan checks, admin-console budget fetches, and the per-minute rate-limit probe, and fall back to local-spend rows from the request history.
 - **v0.5.116 integration**: adopt the DPI-resistant transport (packaged undici, happy-eyeballs, configurable TLS curve), keep-alive stale-socket replay, adaptive Claude thinking for OpenCode Go `/messages`, and `tool_reference` dedupe cleanup; retain local multi-wire OpenCode Go routing, request ingress guards and the HTTP/1.1-pinned direct dispatcher.
 - **Combo model metadata**: resolve effort-suffixed seats against exact capability limits and publish consistent conservative context and output minima.
 - **Codex first-token timeout**: allow 300s before first output (other providers remain at 200s); local deadline failures advance the combo immediately without locking or degrading the account for later requests.

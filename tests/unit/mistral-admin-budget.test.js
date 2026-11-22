@@ -240,4 +240,46 @@ describe("mistral admin budget + rate-limit quota", () => {
       ).length,
     ).toBe(1);
   });
+
+  it("inactive connection: skips health/plan/admin/probe upstream calls entirely", async () => {
+    const fetchMock = stubUpstream({});
+    const { getMistralUsage } = await import(
+      "../../open-sse/services/usage/mistral.js"
+    );
+    const usage = await getMistralUsage("test-key", null, null, {
+      isActive: false,
+    });
+    expect(usage.plan).toBe("Mistral");
+    expect(usage.localSpend).toBe(true);
+    expect(usage.message).toMatch(/disabled/i);
+    expect(usage.quotas).toEqual({});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("dispatcher wires connection.isActive through to the handler", async () => {
+    const fetchMock = stubUpstream({});
+    const { getUsageForProvider } = await import(
+      "../../open-sse/services/usage.js"
+    );
+    // Active connection (isActive === true) still probes.
+    await getUsageForProvider({
+      id: "c-active",
+      provider: "mistral",
+      authType: "apikey",
+      apiKey: "test-key",
+      isActive: true,
+    }, null, {});
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(0);
+    // Inactive connection (isActive === false) skips all upstream calls.
+    fetchMock.mockClear();
+    const usage = await getUsageForProvider({
+      id: "c-inactive",
+      provider: "mistral",
+      authType: "apikey",
+      apiKey: "test-key",
+      isActive: false,
+    }, null, {});
+    expect(usage.message).toMatch(/disabled/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

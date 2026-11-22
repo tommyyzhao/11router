@@ -231,7 +231,7 @@ async function probeMinuteRateLimits(apiKey, proxyOptions, cacheKey, force) {
  * @param {string|null|undefined} apiKey
  * @param {object|null} providerSpecificData - may carry adminSessionCookie
  * @param {object|null} proxyOptions
- * @param {{force?: boolean, connectionId?: string}} [options]
+ * @param {{force?: boolean, connectionId?: string, isActive?: boolean}} [options]
  */
 export async function getMistralUsage(
   apiKey = null,
@@ -241,6 +241,19 @@ export async function getMistralUsage(
 ) {
   if (!apiKey || typeof apiKey !== "string" || !apiKey.trim()) {
     return { message: "Mistral API key not available. Add a key to view usage." };
+  }
+
+  // Inactive connections never route, and this handler's health/plan checks
+  // and the RPM probe spend live upstream calls — skip them and let
+  // route-level local-spend enrichment supply what the DB already knows.
+  if (options.isActive === false) {
+    return {
+      plan: "Mistral",
+      localSpend: true,
+      message:
+        "Connection disabled — live usage fetches are skipped. Local spend is shown where available; enable the connection to fetch plan, budget, and per-minute usage.",
+      quotas: {},
+    };
   }
 
   // Credential health gate — also the only 401-distinguishing call.
