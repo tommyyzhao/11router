@@ -554,10 +554,13 @@ PROVIDER_CAPABILITIES["sensenova-intl"] = {
 // 1M window/vision/cannot disable; GLM 5.3 = 1M window/text-only/cannot
 // disable; the Medium 3.5 family (incl. the mistral-vibe-cli-latest and
 // mistral-medium-latest aliases) = 256K/vision/high-only/can disable.
-// mistral-large-latest (Large 2512) has no reasoning and keeps the
-// *mistral-large* pattern shape below (vision, 256K, no thinking).
+// mistral-large-latest resolves to Large 4 on the native /v1/models wire
+// (upstream v0.5.123 pins it and mistral-large-4-0 at 1M; older Large IDs
+// and resellers keep the *mistral-large* pattern's 256K below).
 PROVIDER_CAPABILITIES["mistral"] = {
+  "mistral-large-latest":   { vision: true, contextWindow: 1048576 },
   "mistral-large-4":         { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576 },
+  "mistral-large-4-0":      { vision: true, contextWindow: 1048576 },
   "zai-glm-5-3":             { reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   "zai-glm-5-3-flash":       { reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 131072 },
   "mistral-medium-3.5":      { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 262144 },
