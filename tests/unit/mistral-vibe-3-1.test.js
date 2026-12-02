@@ -20,6 +20,7 @@ describe("mistral registry — Vibe CLI 3.1 lineup", () => {
       "mistral-large-4",
       "zai-glm-5-3",
       "zai-glm-5-3-flash",
+      "deepseek-v4-1-flash-1017",
       "mistral-medium-3.5",
       "mistral-vibe-cli-latest",
       "mistral-medium-latest",

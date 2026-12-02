@@ -243,8 +243,8 @@ describe("OpenCode Go Gemini through real chatCore, translator and executor", ()
       executeMock.mockImplementationOnce(args => new OpenCodeGoExecutor().execute(args));
       const credentials = { apiKey: "go-test-key", rawHeaders: { authorization: "client-secret", "x-api-key": "client-secret", "anthropic-beta": "client-beta" } };
       const result = await handleChatCore({
-        body: { model: "opencode-go/gemini-4-argon-contributor", stream, max_tokens: 16, messages: [{ role: "user", content: "hello" }] },
-        modelInfo: { provider: "opencode-go", model: "gemini-4-argon-contributor" },
+        body: { model: "opencode-go/gemini-4-argon", stream, max_tokens: 16, messages: [{ role: "user", content: "hello" }] },
+        modelInfo: { provider: "opencode-go", model: "gemini-4-argon" },
         credentials,
         clientRawRequest: { headers: { ...credentials.rawHeaders, "user-agent": "opencode/spoof" } },
         sourceFormatOverride: sourceFormat,
@@ -252,7 +252,7 @@ describe("OpenCode Go Gemini through real chatCore, translator and executor", ()
       });
       expect(result.success).toBe(true);
       const [url, options] = fetchMock.mock.calls[0];
-      expect(url).toBe(`${BASE}/google/v1beta/models/gemini-4-argon-contributor:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`);
+      expect(url).toBe(`${BASE}/google/v1beta/models/gemini-4-argon:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`);
       expect(options.headers["User-Agent"]).toBe(`9router/${getAppPackageVersion()}`);
       expect(options.headers["anthropic-beta"]).toBeUndefined();
       expect(options.headers["x-goog-api-key"]).toBe("go-test-key");

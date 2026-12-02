@@ -53,12 +53,12 @@ describe("antigravity retry (429=3, 503=3)", () => {
 describe("OpenCode Free endpoint routing", () => {
   const MUSE = "muse-spark-1.2-contributor-free";
 
-  it("declares the Responses format only on the Muse Spark model", () => {
+  it("keeps the curated free catalog on the chat lane after the 2026-11-20 refresh", () => {
     expect(opencode.transport.format).toBeUndefined();
-    const muse = opencode.models.find((m) => m.id === MUSE);
-    expect(muse?.targetFormat).toBe("openai-responses");
-    const muse13 = opencode.models.find((m) => m.id === "muse-spark-1.3-contributor-free");
-    expect(muse13?.targetFormat).toBe("openai-responses");
+    // The muse-spark-*-contributor-free ids were retired upstream, so no
+    // curated free model needs the Responses lane any more.
+    expect(opencode.models.some((m) => m.targetFormat === "openai-responses")).toBe(false);
+    expect(opencode.models.find((m) => m.id === "hy4-flash-free")).toBeTruthy();
   });
 
   it("routes Muse Spark to /responses and every other model to /chat/completions", () => {

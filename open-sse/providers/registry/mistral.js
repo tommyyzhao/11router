@@ -64,6 +64,11 @@ export default {
       contextLength: 1048576,
     },
     {
+      id: "deepseek-v4-1-flash-1017",
+      name: "DeepSeek V4.1 Flash",
+      contextLength: 1000000,
+    },
+    {
       id: "mistral-medium-3.5",
       name: "Mistral Medium 3.5",
       contextLength: 262144,

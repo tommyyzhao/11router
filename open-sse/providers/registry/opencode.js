@@ -35,13 +35,23 @@ export default {
       reasoningAliasFields: true,
     },
   },
+  // Curated ids are the source of truth for /v1/models and the dashboard model
+  // picker — modelsFetcher below only feeds the "add suggested model" list.
+  // Refreshed 2026-11-20 from the live free catalog
+  // (GET https://opencode.ai/inference/v1/models, cost.text.input.price === 0).
+  // Retired upstream: muse-spark-*-contributor-free, union-alpha,
+  // longcat-2.5-preview-free (now longcat-2.5-free), space-bunny-free.
+  // Endpoint formats differ per model, so declare non-chat models explicitly.
   models: [
-    // Endpoint formats differ per model, so declare non-chat models explicitly.
-    { id: "muse-spark-1.2-contributor-free", name: "Muse Spark 1.2 Contributor Free", targetFormat: "openai-responses" },
-    { id: "muse-spark-1.3-contributor-free", name: "Muse Spark 1.3 Contributor Free", targetFormat: "openai-responses" },
-    { id: "union-alpha", name: "Union Alpha Free", targetFormat: "claude" },
-    { id: "longcat-2.5-preview-free", name: "LongCat 2.5 Preview Free" },
-    { id: "space-bunny-free", name: "Space Bunny Free" },
+    { id: "big-pickle", name: "Big Pickle" },
+    { id: "mimo-v2.6-flash-free", name: "MiMo V2.6 Flash Free" },
+    { id: "deepseek-v4.1-flash-free", name: "DeepSeek V4.1 Flash Free" },
+    { id: "iceman-free", name: "Iceman Free" },
+    { id: "flint-40b-free", name: "Flint 40B Free" },
+    { id: "nemotron-3.5-super-vl-free", name: "Nemotron 3.5 Super VL Free" },
+    { id: "nemotron-3.5-lightning-free", name: "Nemotron 3.5 Lightning Free" },
+    { id: "hy4-flash-free", name: "Hy4 Flash Free" },
+    { id: "seaglass-alpha-free", name: "Seaglass Alpha Free" },
     { id: "jev-1.13-free", name: "Jev 1.13 Free", kind: "systemone" },
   ],
   serviceKinds: ["llm", "systemone"],

@@ -190,6 +190,7 @@ export const MODEL_CAPABILITIES = {
   // "deepseek-v4-1-flash" (dash instead of dot); add it as an alias (#4293).
   "deepseek-v4.1-flash": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },
   "deepseek-v4-1-flash": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 1000000, maxOutput: 384000 },
+  "deepseek-v4-1-flash-1017": { vision: true, reasoning: true, thinkingFormat: "deepseek", thinkingEffortSupported: true, contextWindow: 1000000, maxOutput: 384000 },
   "deepseek-flash":      { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 128000, maxOutput: 64000 },
 
   // Qwen plain coder/text (no vision) — registry "vision-model" / "coder-model" aliases
@@ -242,6 +243,13 @@ export const MODEL_CAPABILITIES = {
   "nemotron-3.5-lightning-free": { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 262144 },
   "hy4-flash-free":          { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
   "tidepool-alpha-free":     { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  "seaglass-alpha-free":     { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  "longcat-2.5":             { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 262144 },
+  "step-5":                  { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 65536 },
+  "hy4-flash":               { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
+  "beam-contributor":        { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  "nvidia/nemotron-3.5-super-vl:free": { tools: true, vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+  "nvidia/nemotron-3.5-lightning:free": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 262144 },
 };
 
 const KIRO_GPT_5_6_CAPABILITIES = { vision: true, reasoning: true, search: true, thinkingFormat: "openai", contextWindow: 272000, maxOutput: 128000 };
@@ -266,6 +274,7 @@ export const PROVIDER_CAPABILITIES = {
     "mistral-large-latest": { vision: true, contextWindow: 1048576 },
     "mistral-large-4": { vision: true, contextWindow: 1048576 },
     "mistral-large-4-0": { vision: true, contextWindow: 1048576 },
+    "deepseek-v4-1-flash-1017": { vision: true, reasoning: true, thinkingFormat: "deepseek", thinkingEffortSupported: true, contextWindow: 1000000, maxOutput: 384000 },
   },
   // NVIDIA NIM is OpenAI-compatible → rejects MiniMax/GLM native `thinking` field.
   // Force openai reasoning_effort format for its reasoning models. #issue
@@ -290,14 +299,26 @@ export const PROVIDER_CAPABILITIES = {
   // `thinking` object (400: unknown field "thinking") and wants reasoning_effort.
   // Overrides the global entry, whose z.ai shape is correct for z.ai itself.
   "opencode-go": {
-    // models.dev Go metadata, 2026-10-16; provider-scoped limits, not family guesses.
+    // Catalog refresh 2026-11-20 from GET /inference/go/v1/models. Provider-scoped
+    // limits, not family guesses; overrides short-circuit the synced catalog overlay.
     "grok-4.7": { vision: true, reasoning: true, search: true, thinkingFormat: "openai", contextWindow: 500000, maxOutput: 500000 },
     "kimi-k2.7-code": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 262144, maxOutput: 262144 },
     "qwen3.8-flash": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1000000, maxOutput: 131072 },
-    "gemini-4-argon-contributor": { tools: true, vision: true, pdf: true, audioInput: true, videoInput: true, reasoning: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 65536 },
+    "qwen3.8-max": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1000000, maxOutput: 131072 },
+    "qwen4-max": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "qwen", contextWindow: 1000000, maxOutput: 262144 },
+    "minimax-m3.1-flash": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "minimax", contextWindow: 1000000, maxOutput: 512000 },
+    "gemini-4-argon": { tools: true, vision: true, pdf: true, audioInput: true, videoInput: true, reasoning: true, thinkingFormat: "gemini-level", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 65536 },
     "step-5-preview": { tools: true, vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 65536 },
     "beam-free": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
-    "cat-jam-free": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+    "iceman-contributor-free": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+    "longcat-2.5-free": { tools: true, vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 262144 },
+    "longcat-2.5": { tools: true, vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 262144 },
+    "step-5": { tools: true, vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 65536 },
+    "hy4-flash-free": { tools: true, vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
+    "hy4-flash": { tools: true, vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
+    "beam-contributor": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+    "hy4": { tools: true, vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
+    "hy4-preview": { tools: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1024000, maxOutput: 64000 },
     "glm-5.3-flash": { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 131072 },
     // OpenCode Go's claude-haiku-5-5 rejects `thinking.type.enabled` — the shape the
     // global *claude*haiku* → claude-budget pattern sends — with 400: `"thinking.type.enabled"
@@ -336,6 +357,19 @@ export const PROVIDER_CAPABILITIES = {
   "opencode": {
     "mimo-v2.6-flash-free": { vision: true, audioInput: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 1048576, maxOutput: 131072 },
     "deepseek-v4.1-flash-free": { vision: true, reasoning: true, thinkingFormat: "deepseek", contextWindow: 330000, maxOutput: 128000 },
+    // OpenCode Free catalog refresh 2026-11-20 — live /inference/v1/models limits.
+    // Without per-id entries getCapabilitiesForModel() falls back to the generic
+    // 200k/64k floor and reports reasoning:false, so applyThinking() strips the
+    // client's reasoning_effort before it reaches the upstream.
+    "longcat-2.5-free":           { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1000000, maxOutput: 262144 },
+    "iceman-free":                { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 131072 },
+    "beam-free":                  { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+    "flint-40b-free":             { reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 65536 },
+    "nemotron-3.5-super-vl-free": { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+    "nemotron-3.5-lightning-free":{ reasoning: true, thinkingFormat: "openai", contextWindow: 262144, maxOutput: 262144 },
+    "tidepool-alpha-free":        { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
+    "hy4-flash-free":             { vision: true, reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 65536 },
+    "seaglass-alpha-free":        { reasoning: true, thinkingFormat: "openai", contextWindow: 1048576, maxOutput: 131072 },
   },
   "commandcode": {
     // The generic commandcode fallback (1M/384k for every unlisted model) happened

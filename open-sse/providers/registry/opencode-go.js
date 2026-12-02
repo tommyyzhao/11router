@@ -36,56 +36,47 @@ export default {
     { format: "openai-responses", baseUrl: "https://opencode.ai/inference/go/openai/v1/responses", auth: { combined: true, header: "Authorization", scheme: "bearer" }, thinkingFormat: "openai-responses" },
     { format: "gemini", baseUrl: "https://opencode.ai/inference/go/google/v1beta/models", auth: { combined: true, header: "x-goog-api-key", scheme: "raw" } },
   ],
-  // Official Go docs + direct public catalog, 2026-10-16. Catalog-only older
-  // entries remain discoverable; their established wire compatibility is retained.
+  // Curated ids are the source of truth for /v1/models and the dashboard picker.
+  // Refreshed 2026-12-01 from the live catalog
+  // (GET https://opencode.ai/inference/go/v1/models) — retired deprecated ids
+  // (longcat-2.0, longcat-2.5-free, beam-free, step-5-preview, hy4-flash-free)
+  // replaced with their live counterparts. Established wire declarations are
+  // retained for ids whose native endpoint set has since narrowed.
   models: [
-    { id: "glm-5.3-flash", name: "GLM 5.3 Flash (Vision)", supportedFormats: ["openai"] },
-    { id: "glm-5.3", name: "GLM 5.3", supportedFormats: ["openai"] },
-    { id: "glm-5.2", name: "GLM 5.2", supportedFormats: ["openai"] },
-    { id: "glm-5.1", name: "GLM 5.1", supportedFormats: ["openai"] },
+    { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash 1017", supportedFormats: ["openai", "claude", "openai-responses"] },
+    { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", supportedFormats: ["openai", "claude", "openai-responses"] },
+    { id: "glm-5.3", name: "GLM-5.3", supportedFormats: ["openai"] },
+    { id: "glm-5.3-flash", name: "GLM-5.3-Flash (Vision)", supportedFormats: ["openai"] },
     { id: "kimi-k2.7-code", name: "Kimi K2.7 Code", supportedFormats: ["openai"] },
-    { id: "kimi-k2.6", name: "Kimi K2.6", supportedFormats: ["openai"] },
     { id: "kimi-k3", name: "Kimi K3", supportedFormats: ["openai"] },
     { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro", supportedFormats: ["openai"] },
-    { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", supportedFormats: ["openai", "claude", "openai-responses"] },
-    { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", supportedFormats: ["openai", "claude", "openai-responses"] },
-    { id: "longcat-2.0", name: "LongCat 2.0", supportedFormats: ["openai"] },
+    { id: "longcat-2.5", name: "LongCat 2.5", supportedFormats: ["openai"] },
     { id: "mimo-v2.6-flash", name: "MiMo V2.6 Flash", supportedFormats: ["openai"] },
     { id: "mimo-v2.6-pro", name: "MiMo V2.6 Pro", supportedFormats: ["openai"] },
-    { id: "mimo-v2.5", name: "MiMo V2.5", supportedFormats: ["openai"] },
-    { id: "mimo-v2.5-pro", name: "MiMo V2.5 Pro", supportedFormats: ["openai"] },
+    { id: "minimax-m3", name: "MiniMax-M3", targetFormat: "claude", supportedFormats: ["openai", "claude"] },
     { id: "minimax-m3.1-flash", name: "MiniMax M3.1 Flash", targetFormat: "claude", supportedFormats: ["openai", "claude"] },
-    { id: "minimax-m2.7", name: "MiniMax M2.7", supportedFormats: ["openai", "claude"] },
-    { id: "minimax-m2.5", name: "MiniMax M2.5", supportedFormats: ["openai", "claude"] },
-    { id: "space-bunny", name: "Space Bunny", supportedFormats: ["openai"] },
-    { id: "qwen3.8-max", name: "Qwen 3.8 Max", targetFormat: "claude", supportedFormats: ["openai", "claude"] },
-    { id: "qwen3.8-flash", name: "Qwen 3.8 Flash", targetFormat: "claude", supportedFormats: ["openai", "claude"] },
-    { id: "qwen3.7-max", name: "Qwen 3.7 Max", supportedFormats: ["openai", "claude"] },
-    { id: "qwen3.7-plus", name: "Qwen 3.7 Plus", targetFormat: "claude", supportedFormats: ["openai", "claude"] },
-    { id: "qwen3.6-plus", name: "Qwen 3.6 Plus", supportedFormats: ["openai", "claude"] },
-    { id: "hy4-preview", name: "Hy4 Preview", supportedFormats: ["openai"] },
+    { id: "step-5", name: "Step 5", supportedFormats: ["openai"] },
+    { id: "beam-contributor", name: "Beam Contributor", supportedFormats: ["openai"] },
+    { id: "iceman-contributor-free", name: "Iceman Contributor Free", supportedFormats: ["openai"] },
+    { id: "hy4-flash", name: "Hy4 flash", supportedFormats: ["openai"] },
+    { id: "qwen3.8-max", name: "Qwen3.8 Max", targetFormat: "claude", supportedFormats: ["openai", "claude"] },
+    { id: "qwen3.8-flash", name: "Qwen3.8 Flash", targetFormat: "claude", supportedFormats: ["openai", "claude"] },
+    { id: "qwen3.7-plus", name: "Qwen3.7 Plus", targetFormat: "claude", supportedFormats: ["openai", "claude"] },
+    { id: "qwen4-max", name: "Qwen4 Max", targetFormat: "claude", supportedFormats: ["openai", "claude"] },
     { id: "hy3", name: "Hy3", supportedFormats: ["openai"] },
-    { id: "hy3-preview", name: "Hy3 Preview", supportedFormats: ["openai"] },
-    // In /inference/go/v1/models but absent from the docs endpoint table — chat lane is the fallback guess
-    { id: "omen-alpha", name: "Omen Alpha", supportedFormats: ["openai"] },
-    // Served by /inference/go/openai/v1/responses only — the responses-only entry forces chatCore
-    // past the sourceFormat-matched transports into translation (see chatCore guard).
+    { id: "hy4-preview", name: "Hy4 preview", supportedFormats: ["openai"] },
+    { id: "hy4", name: "Hy4", supportedFormats: ["openai"] },
+    // Responses-only ids force chatCore past the sourceFormat-matched transports
+    // into translation (see the chatCore guard).
     { id: "grok-4.7", name: "Grok 4.7", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
-    { id: "grok-4.6", name: "Grok 4.6", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "gpt-5.6-luna", name: "GPT 5.6 Luna", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "gpt-6-luna", name: "GPT 6 Luna", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "muse-spark-1.2-contributor", name: "Muse Spark 1.2 Contributor", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "muse-spark-1.3-contributor", name: "Muse Spark 1.3 Contributor", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
-    // Served by /inference/go/anthropic/v1/messages only: /chat/completions answers
-    // "ModelProtocolUnsupported". Declaring targetFormat lets clients on the OpenAI
-    // wire translate to Claude and land on the matched transport (chatCore guard).
+    // /messages-only and Gemini-native ids; targetFormat lets OpenAI-wire clients
+    // translate onto the matched transport (chatCore guard).
     { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", targetFormat: "claude", supportedFormats: ["claude"] },
-    { id: "gemini-4-argon-contributor", name: "Gemini 4 Argon Contributor (training, not ZDR)", targetFormat: "gemini", supportedFormats: ["gemini"] },
-    { id: "longcat-2.5-preview-free", name: "LongCat 2.5 Preview Free", supportedFormats: ["openai"] },
-    { id: "step-5-preview", name: "Step 5 Preview", supportedFormats: ["openai"] },
-    { id: "beam-free", name: "Beam Free" },
-    // Docs-only, limited time/regions; absent from the public catalog snapshot.
-    { id: "cat-jam-free", name: "Cat Jam Free", supportedFormats: ["openai"] },
+    { id: "gemini-4-argon", name: "Gemini 4 Argon", targetFormat: "gemini", supportedFormats: ["gemini"] },
   ],
   // Live catalogue; ids outside this curated list get their endpoint lane from the
   // family regex in providers/models/helpers.js (opencodeFamilyFormats).

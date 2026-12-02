@@ -8,28 +8,29 @@ import { getCapabilitiesForModel } from "../../open-sse/providers/capabilities.j
 import { getPricingForModel } from "../../open-sse/providers/pricing.js";
 import { getAppPackageVersion } from "../../open-sse/config/appConstants.js";
 
-// Official docs + direct unauthenticated Go catalog, 2026-10-16.
-// cat-jam-free is docs-only; discovery is not proof of inference entitlement.
+// Live unauthenticated Go catalog, 2026-12-01 (GET /inference/go/v1/models).
+// Discovery is not proof of inference entitlement, so this pins the curated
+// chat models synced from the live upstream catalog.
 const ROOT = "https://opencode.ai/inference/go";
-const ADDED = ["gemini-4-argon-contributor", "space-bunny", "longcat-2.5-preview-free", "step-5-preview", "beam-free", "cat-jam-free"];
-const REMOVED = ["deepseek-flash", "glm-5", "kimi-k2.5", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "mimo-v2-pro", "mimo-v2-omni", "space-bunny-free", "qwen3.5-plus", "hy3-preview", "grok-4.5"];
+const ADDED = ["minimax-m3", "iceman-contributor-free", "gemini-4-argon", "hy4", "longcat-2.5", "step-5", "hy4-flash", "beam-contributor", "qwen4-max"];
+const REMOVED = ["glm-5.2", "glm-5.1", "kimi-k2.6", "mimo-v2.5", "mimo-v2.5-pro", "minimax-m2.7", "minimax-m2.5", "space-bunny", "qwen3.7-max", "qwen3.6-plus", "hy3-preview", "omen-alpha", "grok-4.6", "gemini-4-argon-contributor", "longcat-2.5-preview-free", "cat-jam-free", "longcat-2.0", "step-5-preview", "beam-free", "longcat-2.5-free", "hy4-flash-free"];
 
 describe("OpenCode Go current catalog", () => {
   it("adds current IDs, removes stale suggestions without disabling passthrough", () => {
     const ids = go.models.map(m => m.id);
     for (const id of ADDED) expect(ids).toContain(id);
     for (const id of REMOVED) expect(ids).not.toContain(id);
-    for (const id of ["glm-5.1", "kimi-k2.6", "minimax-m2.5", "minimax-m2.7", "qwen3.6-plus", "qwen3.7-max", "grok-4.6", "omen-alpha"]) expect(ids).toContain(id);
+    for (const id of ["glm-5.3", "kimi-k2.7-code", "minimax-m3.1-flash", "qwen3.8-flash", "grok-4.7", "muse-spark-1.2-contributor", "claude-haiku-5-5"]) expect(ids).toContain(id);
     expect(go.passthroughModels).toBe(true);
-    expect(getModelSupportedFormats("opencode-go", "deepseek-v4-flash")).toEqual(["openai", "claude", "openai-responses"]);
-    expect(getModelSupportedFormats("opencode-go", "space-bunny-free")).toEqual(["openai", "claude"]);
+    expect(getModelSupportedFormats("opencode-go", "deepseek-v4.1-flash")).toEqual(["openai", "claude", "openai-responses"]);
+    expect(getModelSupportedFormats("opencode-go", "longcat-2.5")).toEqual(["openai"]);
   });
 
-  it("uses canonical discovery and subscription notice, preserves unknown usage URL", () => {
+  it("uses canonical discovery, subscription notice and usage URL", () => {
     expect(go.modelsFetcher.url).toBe(`${ROOT}/v1/models`);
     expect(go.display.notice.text).toContain("$10");
     expect(go.display.notice.text).toContain("$40");
-    expect(go.transport.usage.url).toBe("https://opencode.ai/zen/go/v1/usage");
+    expect(go.transport.usage.url).toBe(`${ROOT}/v1/usage`);
   });
 
   it("sets documented default wires without dropping established alternatives", () => {
@@ -38,13 +39,13 @@ describe("OpenCode Go current catalog", () => {
       expect(getModelSupportedFormats("opencode-go", id)).toEqual(["openai", "claude"]);
     }
     expect(getModelSupportedFormats("opencode-go", "deepseek-v4-pro")).toEqual(["openai", "claude", "openai-responses"]);
-    expect(getModelTargetFormat("opencode-go", "gemini-4-argon-contributor(high)")).toBe("gemini");
-    expect(getModelSupportedFormats("opencode-go", "gemini-4-argon-contributor")).toEqual(["gemini"]);
-    expect(go.models.find(m => m.id === "beam-free").supportedFormats).toBeUndefined();
+    expect(getModelTargetFormat("opencode-go", "gemini-4-argon(high)")).toBe("gemini");
+    expect(getModelSupportedFormats("opencode-go", "gemini-4-argon")).toEqual(["gemini"]);
+    expect(getModelSupportedFormats("opencode-go", "beam-contributor")).toEqual(["openai"]);
   });
 
   it("keeps Free curated candidates and discovery separate from Go", () => {
-    for (const id of ["longcat-2.5-preview-free", "space-bunny-free"]) expect(free.models.map(m => m.id)).toContain(id);
+    for (const id of ["seaglass-alpha-free", "hy4-flash-free"]) expect(free.models.map(m => m.id)).toContain(id);
     expect(free.modelsFetcher.url).toBe("https://opencode.ai/inference/v1/models");
     expect(free.noAuth).toBe(true);
   });
@@ -54,7 +55,7 @@ describe("OpenCode Go native Gemini transport", () => {
   const executor = new OpenCodeGoExecutor();
   for (const stream of [false, true]) {
     it(`builds fixed-host model URL and protocol auth (stream=${stream})`, () => {
-      const model = "gemini-4-argon-contributor";
+      const model = "gemini-4-argon";
       const credentials = {
         apiKey: "test-go-key",
         runtimeTransport: resolveTransport("opencode-go", "gemini"),
@@ -73,7 +74,7 @@ describe("OpenCode Go native Gemini transport", () => {
   }
 
   it("does not accept a runtime host override for Gemini", () => {
-    expect(executor.buildUrl("gemini-4-argon-contributor", false, 0, { runtimeTransport: { baseUrl: "https://attacker.invalid" } })).toBe(`${ROOT}/google/v1beta/models/gemini-4-argon-contributor:generateContent`);
+    expect(executor.buildUrl("gemini-4-argon", false, 0, { runtimeTransport: { baseUrl: "https://attacker.invalid" } })).toBe(`${ROOT}/google/v1beta/models/gemini-4-argon:generateContent`);
   });
 
   it("encodes model path data rather than allowing injected URL suffixes", () => {
@@ -88,9 +89,11 @@ describe("OpenCode Go scoped metadata and flat estimates", () => {
     ["grok-4.7", 500000, 500000],
     ["kimi-k2.7-code", 262144, 262144],
     ["qwen3.8-flash", 1000000, 131072],
-    ["gemini-4-argon-contributor", 1048576, 65536],
-    ["longcat-2.5-preview-free", 1000000, 131072],
-    ["space-bunny", 1048576, 524288],
+    ["gemini-4-argon", 1048576, 65536],
+    ["longcat-2.5", 1000000, 262144],
+    ["hy4-flash", 1048576, 65536],
+    ["step-5", 1000000, 65536],
+    ["beam-contributor", 1048576, 131072],
   ]) {
     it(`pins ${model} limits`, () => {
       expect(getCapabilitiesForModel("opencode-go", model)).toMatchObject({ contextWindow, maxOutput });
@@ -103,11 +106,13 @@ describe("OpenCode Go scoped metadata and flat estimates", () => {
   });
 
   it("provides exact missing documented rates, free zero, leaves public Grok rate intact", () => {
-    expect(getPricingForModel("opencode-go", "gemini-4-argon-contributor")).toMatchObject({ input: 4, output: 20, cached: 0.2 });
-    expect(getPricingForModel("opencode-go", "step-5-preview")).toMatchObject({ input: 1, output: 2.7, cached: 0.1 });
-    expect(getPricingForModel("opencode-go", "space-bunny")).toMatchObject({ input: 0.15, output: 0.6, cached: 0.03 });
-    for (const id of ["longcat-2.5-preview-free", "cat-jam-free", "beam-free"]) expect(getPricingForModel("opencode-go", id)).toMatchObject({ input: 0, output: 0 });
-    for (const id of ["longcat-2.5-preview-free", "space-bunny-free"]) expect(getPricingForModel("oc", id)).toMatchObject({ input: 0, output: 0 });
+    expect(getPricingForModel("opencode-go", "gemini-4-argon")).toMatchObject({ input: 2, output: 10, cached: 0.1 });
+    expect(getPricingForModel("opencode-go", "step-5")).toMatchObject({ input: 1, output: 2.7, cached: 0.1 });
+    expect(getPricingForModel("opencode-go", "longcat-2.5")).toMatchObject({ input: 0.3, output: 1.2, cached: 0.006 });
+    expect(getPricingForModel("opencode-go", "hy4-flash")).toMatchObject({ input: 0.07, output: 0.281, cached: 0.003 });
+    expect(getPricingForModel("opencode-go", "minimax-m3")).toMatchObject({ input: 0.3, output: 1.2, cached: 0.06 });
+    for (const id of ["iceman-contributor-free", "beam-contributor"]) expect(getPricingForModel("opencode-go", id)).toMatchObject({ input: 0, output: 0 });
+    for (const id of ["seaglass-alpha-free", "hy4-flash-free"]) expect(getPricingForModel("oc", id)).toMatchObject({ input: 0, output: 0 });
     expect(getPricingForModel("opencode-go", "grok-4.7")).toMatchObject({ input: 2, output: 6, cached: 0.5 });
   });
 });

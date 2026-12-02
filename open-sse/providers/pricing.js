@@ -268,11 +268,17 @@ export const PROVIDER_PRICING = {
   // Missing exact Go rates from official docs/models.dev (2026-10-16).
   // Flat short-context estimates; existing public-API family decisions remain intact.
   "opencode-go": {
-    "gemini-4-argon-contributor": { input: 4, output: 20, cached: 0.2, reasoning: 20 },
+    // Catalog refresh 2026-11-20. Entries here differ from MODEL_PRICING or
+    // are free on this gateway but lack a "-free" id suffix.
+    "gemini-4-argon": { input: 2, output: 10, cached: 0.1, reasoning: 10 },
     "step-5-preview": { input: 1, output: 2.7, cached: 0.1, reasoning: 2.7 },
-    "space-bunny": { input: 0.15, output: 0.6, cached: 0.03, reasoning: 0.6 },
-    "longcat-2.5-preview-free": ZERO_PRICING,
-    "cat-jam-free": ZERO_PRICING,
+    "step-5": { input: 1, output: 2.7, cached: 0.1, reasoning: 2.7 },
+    "longcat-2.5": { input: 0.3, output: 1.2, cached: 0.006, reasoning: 1.2 },
+    "hy4-flash": { input: 0.07, output: 0.281, cached: 0.003, reasoning: 0.281 },
+    "beam-contributor": ZERO_PRICING,
+    "longcat-2.5-free": ZERO_PRICING,
+    "iceman-contributor-free": ZERO_PRICING,
+    "hy4-flash-free": ZERO_PRICING,
     "beam-free": ZERO_PRICING,
   },
   // https://inference-docs.cerebras.ai/models/openai-oss.md — hosted public API, not OpenAI's open weights.
