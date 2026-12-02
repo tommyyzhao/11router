@@ -131,8 +131,8 @@ describe("handleImageGenerationCore", () => {
     global.fetch.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          created: 1234567890,
-          data: [{ url: "https://example.com/minimax.png" }],
+          base_resp: { status_code: 0, status_msg: "success" },
+          data: { image_base64: ["bWluaW1heC1pbWFnZQ=="] },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
       )
@@ -147,7 +147,7 @@ describe("handleImageGenerationCore", () => {
 
     expect(result.success).toBe(true);
     expect(global.fetch).toHaveBeenCalledWith(
-      "https://api.minimaxi.com/v1/images/generations",
+      "https://api.minimax.io/v1/image_generation",
       expect.objectContaining({
         method: "POST",
         headers: expect.objectContaining({
@@ -155,6 +155,11 @@ describe("handleImageGenerationCore", () => {
         }),
       })
     );
+    const reqBody = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(reqBody.model).toBe("image-01");
+    expect(reqBody.aspect_ratio).toBe("1:1");
+    const responseBody = await result.response.json();
+    expect(responseBody.data).toEqual([{ b64_json: "bWluaW1heC1pbWFnZQ==" }]);
   });
 
   it("generates image with NanoBanana format", async () => {
@@ -651,5 +656,153 @@ describe("handleImageGenerationCore", () => {
 
     expect(result.success).toBe(true);
     expect(onRequestSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces Gemini HTTP-200 safety refusals instead of returning empty b64_json", async () => {
+    global.fetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          promptFeedback: {
+            blockReason: "PROHIBITED_CONTENT",
+            blockReasonMessage: "Prompt violates safety policy",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const onRequestSuccess = vi.fn();
+    const result = await handleImageGenerationCore({
+      body: { prompt: "blocked prompt" },
+      modelInfo: { provider: "gemini", model: "gemini-2.5-flash-image" },
+      credentials: { apiKey: "test-key" },
+      log: null,
+      onRequestSuccess,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.status).toBe(422);
+    expect(onRequestSuccess).toHaveBeenCalledTimes(1);
+    const body = await result.response.json();
+    expect(body.error.type).toBe("content_policy_violation");
+    expect(body.error.code).toBe("prohibited_content");
+    expect(body.error.message).toContain("PROHIBITED_CONTENT");
+    expect(body.error.refusal_reason).toContain("Prompt violates safety policy");
+  });
+
+  it("surfaces Gemini text-only refusal responses when no image is returned", async () => {
+    global.fetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              finishReason: "STOP",
+              content: {
+                parts: [{ text: "I cannot generate images depicting copyrighted characters." }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const result = await handleImageGenerationCore({
+      body: { prompt: "copyrighted character" },
+      modelInfo: { provider: "gemini", model: "gemini-2.5-flash-image" },
+      credentials: { apiKey: "test-key" },
+      log: null,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.status).toBe(422);
+    const body = await result.response.json();
+    expect(body.error.code).toBe("model_refusal");
+    expect(body.error.refusal_reason).toContain("copyrighted characters");
+  });
+
+  it("preserves upstream error.code and error.type on OpenAI content_policy_violation", async () => {
+    global.fetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "content_policy_violation",
+            type: "image_generation_user_error",
+            message: "Your request was rejected as a result of our safety system.",
+          },
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const result = await handleImageGenerationCore({
+      body: { prompt: "unsafe" },
+      modelInfo: { provider: "openai", model: "gpt-image-1" },
+      credentials: { apiKey: "test-key" },
+      log: null,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.status).toBe(400);
+    const body = await result.response.json();
+    expect(body.error.code).toBe("content_policy_violation");
+    expect(body.error.type).toBe("image_generation_user_error");
+    expect(body.error.message).toContain("safety system");
+  });
+
+  it("fails immediately on Black Forest Labs Content Moderated poll status", async () => {
+    vi.useFakeTimers();
+    global.fetch
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ polling_url: "https://api.bfl.ai/v1/get_result?id=abc" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ status: "Content Moderated", details: { "Moderation Reasons": ["Safety"] } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const pending = handleImageGenerationCore({
+      body: { prompt: "moderated prompt" },
+      modelInfo: { provider: "black-forest-labs", model: "flux-pro-1.1" },
+      credentials: { apiKey: "test-key" },
+      log: null,
+    });
+
+    await vi.advanceTimersByTimeAsync(1500);
+    const result = await pending;
+
+    expect(result.success).toBe(false);
+    expect(result.status).toBe(422);
+    const body = await result.response.json();
+    expect(body.error.type).toBe("content_policy_violation");
+    expect(body.error.code).toBe("content_moderated");
+    expect(body.error.message).toContain("Content Moderated");
+  });
+
+  it("surfaces Stability AI CONTENT_FILTERED responses as refusal errors", async () => {
+    global.fetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ finish_reason: "CONTENT_FILTERED" }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const result = await handleImageGenerationCore({
+      body: { prompt: "filtered" },
+      modelInfo: { provider: "stability-ai", model: "sd3-large" },
+      credentials: { apiKey: "test-key" },
+      log: null,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.status).toBe(422);
+    const body = await result.response.json();
+    expect(body.error.code).toBe("content_filtered");
+    expect(body.error.type).toBe("content_policy_violation");
   });
 });

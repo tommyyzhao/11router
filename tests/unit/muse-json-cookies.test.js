@@ -87,4 +87,40 @@ describe("Muse Web exported cookie inputs (#5582)", () => {
     expect(normalizeSessionCookieHeader(JSON.stringify([{ name: "sso", value: "token==" }]), "sso"))
       .toBe("sso=token==");
   });
+
+  it("formats __Host- cookies as host-only and omits expires=-1 so Chromium Storage.setCookies accepts them", async () => {
+    const { toMuseCookies } = await import("open-sse/executors/muse-web/session.js");
+    const parsed = toMuseCookies(
+      "__Host-next-auth.csrf-token=abc123; hatch_sess=sess==; bad name=nope; Path=/; __Secure-token=xyz"
+    );
+    expect(parsed).toEqual([
+      {
+        name: "__Host-next-auth.csrf-token",
+        value: "abc123",
+        domain: "muse.ai",
+        path: "/",
+        secure: true,
+        httpOnly: false,
+        sameSite: "Lax",
+      },
+      {
+        name: "hatch_sess",
+        value: "sess==",
+        domain: ".muse.ai",
+        path: "/",
+        secure: true,
+        httpOnly: false,
+        sameSite: "Lax",
+      },
+      {
+        name: "__Secure-token",
+        value: "xyz",
+        domain: ".muse.ai",
+        path: "/",
+        secure: true,
+        httpOnly: false,
+        sameSite: "Lax",
+      },
+    ]);
+  });
 });

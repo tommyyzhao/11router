@@ -89,8 +89,11 @@ export async function handleImageGenerationCore({
     } catch (error) {
       const status = error.status || HTTP_STATUS.BAD_GATEWAY;
       const errMsg = formatProviderError(error, provider, model, status);
+      const meta = (error.type || error.code || error.refusalReason)
+        ? { type: error.type, code: error.code, refusal_reason: error.refusalReason }
+        : null;
       log?.debug?.("IMAGE", `Executor error: ${errMsg}`);
-      return createErrorResult(status, errMsg, error.resetsAtMs);
+      return createErrorResult(status, errMsg, error.resetsAtMs, null, meta);
     }
   }
 
@@ -179,10 +182,11 @@ export async function handleImageGenerationCore({
   }
 
   if (!providerResponse.ok) {
-    const { statusCode, message } = await parseUpstreamError(providerResponse);
+    const { statusCode, message, type, code } = await parseUpstreamError(providerResponse);
     const errMsg = formatProviderError(new Error(message), provider, model, statusCode);
+    const meta = (type || code) ? { type, code } : null;
     log?.debug?.("IMAGE", `Provider error: ${errMsg}`);
-    return createErrorResult(statusCode, errMsg);
+    return createErrorResult(statusCode, errMsg, undefined, null, meta);
   }
 
   // Parse provider response — adapter may override (codex SSE / async polling / binary)
@@ -208,13 +212,29 @@ export async function handleImageGenerationCore({
       parsed = await providerResponse.json();
     }
   } catch (parseError) {
-    return createErrorResult(HTTP_STATUS.BAD_GATEWAY, parseError.message || `Invalid response from ${provider}`);
+    const status = parseError.status || HTTP_STATUS.BAD_GATEWAY;
+    const meta = (parseError.type || parseError.code || parseError.refusalReason)
+      ? { type: parseError.type, code: parseError.code, refusal_reason: parseError.refusalReason }
+      : null;
+    return createErrorResult(status, parseError.message || `Invalid response from ${provider}`, parseError.resetsAtMs, null, meta);
+  }
+
+  // Normalize → OpenAI-compatible shape (may throw structured refusal error)
+  let normalized;
+  try {
+    normalized = adapter.normalize(parsed, body.prompt);
+  } catch (normError) {
+    if (normError?.type === "content_policy_violation" && onRequestSuccess) {
+      await onRequestSuccess();
+    }
+    const status = normError.status || HTTP_STATUS.BAD_GATEWAY;
+    const meta = (normError.type || normError.code || normError.refusalReason)
+      ? { type: normError.type, code: normError.code, refusal_reason: normError.refusalReason }
+      : null;
+    return createErrorResult(status, normError.message || `Failed to normalize response from ${provider}`, normError.resetsAtMs, null, meta);
   }
 
   if (onRequestSuccess) await onRequestSuccess();
-
-  // Normalize → OpenAI-compatible shape
-  const normalized = adapter.normalize(parsed, body.prompt);
 
   // Already in OpenAI shape? skip re-normalize
   const finalBody = (normalized.created && Array.isArray(normalized.data)) ? normalized : parsed;

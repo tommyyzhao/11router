@@ -9,6 +9,11 @@ const MULTIPART_MODELS = new Set([
   "@cf/black-forest-labs/flux-2-klein-9b",
 ]);
 
+// FLUX.1 Schnell rejects width/height fields with HTTP 400 (AiError 5006)
+const NO_DIMENSION_MODELS = new Set([
+  "@cf/black-forest-labs/flux-1-schnell",
+]);
+
 const OPTIONAL_FIELDS = [
   "negative_prompt",
   "guidance",
@@ -67,8 +72,9 @@ function addOptionalFields(target, body, append) {
   }
 }
 
-async function buildJsonBody(body) {
-  const req = { prompt: body.prompt, ...getDimensions(body) };
+async function buildJsonBody(body, model) {
+  const dimensions = NO_DIMENSION_MODELS.has(model) ? {} : getDimensions(body);
+  const req = { prompt: body.prompt, ...dimensions };
 
   addOptionalFields(req, body, (target, key, value) => {
     target[key] = value;
@@ -158,7 +164,7 @@ export default {
   buildBody: async (model, body) => (
     MULTIPART_MODELS.has(model)
       ? buildMultipartBody(body)
-      : await buildJsonBody(body)
+      : await buildJsonBody(body, model)
   ),
 
   async parseResponse(response) {

@@ -47,7 +47,14 @@ export async function GET(request, { params }) {
     const keyAccess = await getKeyAccessContext(request);
 
     if (kindFilter) {
-      const data = await filterModelsListForKey(keyAccess, await buildModelsList(kindFilter));
+      const searchParams = new URL(request.url).searchParams;
+      const includeUnavailable =
+        searchParams.get("include_unavailable") === "1" ||
+        searchParams.get("include_unavailable") === "true";
+      const rawModels = includeUnavailable
+        ? await buildModelsList(kindFilter, { includeUnavailable: true })
+        : await buildModelsList(kindFilter);
+      const data = await filterModelsListForKey(keyAccess, rawModels);
       return json({ object: "list", data });
     }
 

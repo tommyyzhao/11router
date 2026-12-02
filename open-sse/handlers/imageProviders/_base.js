@@ -29,3 +29,96 @@ export async function urlToBase64(url) {
 export function nowSec() {
   return Math.floor(Date.now() / 1000);
 }
+
+/**
+ * Build a structured refusal error that propagates cleanly through
+ * imageGenerationCore without locking healthy provider credentials.
+ */
+export function createImageRefusalError(
+  message,
+  { code = "content_policy_violation", status = 422, refusalReason } = {}
+) {
+  const err = new Error(message || "Image generation refused by provider");
+  err.status = status;
+  err.type = "content_policy_violation";
+  err.code = code;
+  err.refusalReason = refusalReason || err.message;
+  return err;
+}
+
+const GEMINI_REFUSAL_FINISH_REASONS = new Set([
+  "SAFETY",
+  "IMAGE_SAFETY",
+  "PROHIBITED_CONTENT",
+  "IMAGE_PROHIBITED_CONTENT",
+  "RECITATION",
+  "IMAGE_RECITATION",
+  "BLOCKLIST",
+  "SPII",
+  "IMAGE_OTHER",
+  "NO_IMAGE",
+]);
+
+/**
+ * Extract a human-readable refusal reason and code from a Gemini / Antigravity
+ * generateContent payload when no image inlineData was produced.
+ */
+export function extractGeminiImageRefusal(responseBody) {
+  const root = responseBody?.response || responseBody || {};
+  const promptFeedback = root.promptFeedback || responseBody?.promptFeedback;
+  const candidates = root.candidates || responseBody?.candidates || [];
+  const candidate = candidates[0] || {};
+  const parts = candidate.content?.parts || [];
+
+  const textParts = parts
+    .filter((p) => typeof p?.text === "string" && p.text.trim())
+    .map((p) => p.text.trim());
+
+  const safetyRatings = [
+    ...(Array.isArray(promptFeedback?.safetyRatings) ? promptFeedback.safetyRatings : []),
+    ...(Array.isArray(candidate?.safetyRatings) ? candidate.safetyRatings : []),
+  ];
+  const flaggedCategories = safetyRatings
+    .filter((r) => r?.blocked || r?.probability === "HIGH" || r?.probability === "MEDIUM")
+    .map((r) => `${r.category}${r.probability ? ` (${r.probability})` : ""}`);
+
+  if (promptFeedback?.blockReason) {
+    const details = [
+      promptFeedback.blockReasonMessage,
+      flaggedCategories.length ? `Safety: ${flaggedCategories.join(", ")}` : null,
+    ].filter(Boolean);
+    return {
+      code: String(promptFeedback.blockReason).toLowerCase(),
+      reason: `Prompt blocked (${promptFeedback.blockReason})${details.length ? `: ${details.join(" — ")}` : ""}`,
+    };
+  }
+
+  const finishReason = candidate?.finishReason;
+  if (finishReason && GEMINI_REFUSAL_FINISH_REASONS.has(finishReason)) {
+    const details = [
+      candidate.finishMessage,
+      textParts.length ? textParts.join(" ") : null,
+      flaggedCategories.length ? `Safety: ${flaggedCategories.join(", ")}` : null,
+    ].filter(Boolean);
+    return {
+      code: String(finishReason).toLowerCase(),
+      reason: `Generation refused (${finishReason})${details.length ? `: ${details.join(" — ")}` : ""}`,
+    };
+  }
+
+  if (textParts.length > 0) {
+    return {
+      code: "model_refusal",
+      reason: textParts.join(" "),
+    };
+  }
+
+  if (finishReason && finishReason !== "STOP") {
+    return {
+      code: String(finishReason).toLowerCase(),
+      reason: `No image generated (finishReason: ${finishReason}${candidate.finishMessage ? ` — ${candidate.finishMessage}` : ""})`,
+    };
+  }
+
+  return null;
+}

@@ -6,19 +6,22 @@ import { ERROR_TYPES, DEFAULT_ERROR_MESSAGES } from "../config/errorConfig.js";
  * @param {string} message - Error message
  * @returns {object} Error response object
  */
-export function buildErrorBody(statusCode, message) {
+export function buildErrorBody(statusCode, message, meta = null) {
   const errorInfo = ERROR_TYPES[statusCode] || 
     (statusCode >= 500 
       ? { type: "server_error", code: "internal_server_error" }
       : { type: "invalid_request_error", code: "" });
 
-  return {
-    error: {
-      message: message || DEFAULT_ERROR_MESSAGES[statusCode] || "An error occurred",
-      type: errorInfo.type,
-      code: errorInfo.code
-    }
+  const errorObj = {
+    message: message || DEFAULT_ERROR_MESSAGES[statusCode] || "An error occurred",
+    type: meta?.type || errorInfo.type,
+    code: meta?.code || errorInfo.code
   };
+  if (meta?.refusal_reason) {
+    errorObj.refusal_reason = meta.refusal_reason;
+  }
+
+  return { error: errorObj };
 }
 
 /**
@@ -27,8 +30,8 @@ export function buildErrorBody(statusCode, message) {
  * @param {string} message - Error message
  * @returns {Response} HTTP Response object
  */
-export function errorResponse(statusCode, message, extraHeaders = null) {
-  return new Response(JSON.stringify(buildErrorBody(statusCode, message)), {
+export function errorResponse(statusCode, message, extraHeaders = null, meta = null) {
+  return new Response(JSON.stringify(buildErrorBody(statusCode, message, meta)), {
     status: statusCode,
     headers: {
       "Content-Type": "application/json",
@@ -76,9 +79,16 @@ export async function parseUpstreamError(response, executor = null) {
   }
 
   let message = "";
+  let type = "";
+  let code = "";
   try {
     const json = JSON.parse(bodyText);
     message = json.error?.message || json.message || json.error || bodyText;
+    if (typeof json.error?.type === "string") type = json.error.type;
+    else if (typeof json.type === "string") type = json.type;
+    if (typeof json.error?.code === "string" || typeof json.error?.code === "number") code = String(json.error.code);
+    else if (typeof json.code === "string" || typeof json.code === "number") code = String(json.code);
+    else if (typeof json.error?.status === "string") code = json.error.status;
   } catch {
     message = bodyText;
   }
@@ -86,7 +96,12 @@ export async function parseUpstreamError(response, executor = null) {
   const messageStr = typeof message === "string" ? message : JSON.stringify(message);
   const finalMessage = messageStr || DEFAULT_ERROR_MESSAGES[response.status] || `Upstream error: ${response.status}`;
 
-  return { statusCode: response.status, message: finalMessage };
+  return {
+    statusCode: response.status,
+    message: finalMessage,
+    ...(type ? { type } : {}),
+    ...(code ? { code } : {}),
+  };
 }
 
 /**
@@ -96,13 +111,15 @@ export async function parseUpstreamError(response, executor = null) {
  * @param {number} [resetsAtMs] - Optional precise cooldown expiry (ms epoch) for provider-specific quota errors
  * @returns {{ success: false, status: number, error: string, response: Response, resetsAtMs?: number }}
  */
-export function createErrorResult(statusCode, message, resetsAtMs, extraHeaders = null) {
+export function createErrorResult(statusCode, message, resetsAtMs, extraHeaders = null, meta = null) {
   return {
     success: false,
     status: statusCode,
     error: message,
     resetsAtMs,
-    response: errorResponse(statusCode, message, extraHeaders)
+    ...(meta?.type ? { type: meta.type } : {}),
+    ...(meta?.code ? { code: meta.code } : {}),
+    response: errorResponse(statusCode, message, extraHeaders, meta)
   };
 }
 

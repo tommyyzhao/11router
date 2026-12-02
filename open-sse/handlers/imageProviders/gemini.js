@@ -1,5 +1,5 @@
 // Google Gemini adapter (Nano Banana models)
-import { nowSec } from "./_base.js";
+import { nowSec, createImageRefusalError, extractGeminiImageRefusal } from "./_base.js";
 import { PROVIDER_MEDIA } from "../../providers/index.js";
 
 const BASE_URL = PROVIDER_MEDIA["gemini"]?.imageConfig?.baseUrl;
@@ -35,12 +35,19 @@ export default {
       generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
     };
   },
-  normalize: (responseBody, prompt) => {
+  normalize: (responseBody) => {
     const parts = responseBody.candidates?.[0]?.content?.parts || [];
     const images = parts.filter((p) => p.inlineData?.data).map((p) => ({ b64_json: p.inlineData.data }));
+    if (images.length === 0) {
+      const refusal = extractGeminiImageRefusal(responseBody);
+      if (refusal) {
+        throw createImageRefusalError(refusal.reason, { code: refusal.code });
+      }
+      throw createImageRefusalError("Gemini returned no image for this prompt", { code: "no_image_returned" });
+    }
     return {
       created: nowSec(),
-      data: images.length > 0 ? images : [{ b64_json: "", revised_prompt: prompt }],
+      data: images,
     };
   },
 };

@@ -249,23 +249,41 @@ async function launchBrowser(options) {
   }
 }
 
-function parseCookieString(raw, domain) {
-  return raw
+const COOKIE_ATTR_NAMES = new Set([
+  "path",
+  "domain",
+  "expires",
+  "max-age",
+  "secure",
+  "httponly",
+  "samesite",
+]);
+const VALID_COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const INVALID_COOKIE_VALUE_RE = /[\x00-\x1f\x7f]/;
+
+export function parseCookieString(raw, domain) {
+  const bareDomain = String(domain || "").replace(/^\./, "");
+  const wildcardDomain = bareDomain ? `.${bareDomain}` : "";
+  return String(raw || "")
     .split(";")
     .map((p) => p.trim())
     .filter(Boolean)
     .map((pair) => {
       const eq = pair.indexOf("=");
-      if (eq < 0) return null;
+      if (eq <= 0) return null;
       const name = pair.slice(0, eq).trim();
       const value = pair.slice(eq + 1).trim();
       if (!name || !value) return null;
+      if (COOKIE_ATTR_NAMES.has(name.toLowerCase())) return null;
+      if (!VALID_COOKIE_NAME_RE.test(name) || INVALID_COOKIE_VALUE_RE.test(value)) return null;
+      // __Host- cookies must be host-only (no leading dot) or Chromium CDP rejects
+      // the entire Storage.setCookies batch with "Invalid cookie fields".
+      const isHostOnly = name.startsWith("__Host-");
       return {
         name,
         value,
-        domain: domain.startsWith(".") ? domain : `.${domain}`,
+        domain: isHostOnly ? bareDomain : wildcardDomain,
         path: "/",
-        expires: -1,
         httpOnly: false,
         secure: true,
         sameSite: "Lax",

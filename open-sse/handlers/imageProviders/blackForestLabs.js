@@ -1,5 +1,5 @@
 // Black Forest Labs (FLUX) — async submit + polling_url
-import { sleep, nowSec, POLL_INTERVAL_MS, POLL_TIMEOUT_MS } from "./_base.js";
+import { sleep, nowSec, POLL_INTERVAL_MS, POLL_TIMEOUT_MS, createImageRefusalError } from "./_base.js";
 import { PROVIDER_MEDIA } from "../../providers/index.js";
 
 const BASE_URL = PROVIDER_MEDIA["black-forest-labs"]?.imageConfig?.baseUrl;
@@ -32,6 +32,10 @@ export default {
       if (!r.ok) throw new Error(`BFL status ${r.status}`);
       const s = await r.json();
       if (s.status === "Ready") return s;
+      if (s.status === "Content Moderated" || s.status === "Request Moderated") {
+        const detail = s.details ? ` (${typeof s.details === "string" ? s.details : JSON.stringify(s.details)})` : "";
+        throw createImageRefusalError(`BFL moderation refusal: ${s.status}${detail}`, { code: "content_moderated" });
+      }
       if (s.status === "Error" || s.status === "Failed") throw new Error(s.error || "BFL generation failed");
     }
     throw new Error("BFL polling timeout");

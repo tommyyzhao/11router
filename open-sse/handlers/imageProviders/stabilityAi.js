@@ -1,5 +1,5 @@
 // Stability AI v2 — sync, returns { image: "<b64>" }
-import { nowSec, sizeToAspectRatio } from "./_base.js";
+import { nowSec, sizeToAspectRatio, createImageRefusalError } from "./_base.js";
 import { PROVIDER_MEDIA } from "../../providers/index.js";
 
 const BASE_URL = PROVIDER_MEDIA["stability-ai"]?.imageConfig?.baseUrl;
@@ -30,6 +30,9 @@ export default {
   },
   normalize: (responseBody) => {
     if (responseBody.image) return { created: nowSec(), data: [{ b64_json: responseBody.image }] };
+    if (responseBody.finish_reason === "CONTENT_FILTERED") {
+      throw createImageRefusalError("Stability AI refused generation: CONTENT_FILTERED", { code: "content_filtered" });
+    }
     return { created: nowSec(), data: [] };
   },
 };

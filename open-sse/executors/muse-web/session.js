@@ -86,18 +86,27 @@ export function missingSessionCookies(pairs) {
   return SESSION_COOKIES.filter((name) => !names.has(name));
 }
 
-/** Playwright addCookies() shape for the .muse.ai domain. */
+const VALID_COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const INVALID_COOKIE_VALUE_RE = /[\x00-\x1f\x7f]/;
+
+/** Playwright addCookies() shape for the muse.ai domain. */
 export function toMuseCookies(header) {
-  return parseCookiePairs(header).map(({ name, value }) => ({
-    name,
-    value,
-    domain: ".muse.ai",
-    path: "/",
-    secure: true,
-    httpOnly: false,
-    sameSite: "Lax",
-    expires: -1,
-  }));
+  return parseCookiePairs(header)
+    .filter(({ name, value }) => VALID_COOKIE_NAME_RE.test(name) && !INVALID_COOKIE_VALUE_RE.test(value))
+    .map(({ name, value }) => {
+      // __Host- cookies must be host-only (no leading-dot domain) or Chromium CDP
+      // rejects the whole Storage.setCookies batch with "Invalid cookie fields".
+      const isHostOnly = name.startsWith("__Host-");
+      return {
+        name,
+        value,
+        domain: isHostOnly ? "muse.ai" : ".muse.ai",
+        path: "/",
+        secure: true,
+        httpOnly: false,
+        sameSite: "Lax",
+      };
+    });
 }
 
 function readSetCookies(response) {

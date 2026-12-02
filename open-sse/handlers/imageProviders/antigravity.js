@@ -1,6 +1,6 @@
 // Antigravity image adapter - delegates to the executor for correct request
 // envelope (project, model, requestType, sessionId) and auth headers.
-import { nowSec, sizeToAspectRatio } from "./_base.js";
+import { nowSec, sizeToAspectRatio, createImageRefusalError, extractGeminiImageRefusal } from "./_base.js";
 import { getExecutor } from "../../executors/index.js";
 
 // Antigravity accepts up to 10 reference images per request
@@ -117,15 +117,22 @@ export default {
     return result.response.json();
   },
 
-  normalize: (responseBody, prompt) => {
+  normalize: (responseBody) => {
     const candidates = responseBody.candidates || responseBody.response?.candidates || [];
     const parts = candidates[0]?.content?.parts || [];
     const images = parts.filter((p) => p.inlineData?.data).map((p) => ({
       b64_json: p.inlineData.data,
     }));
+    if (images.length === 0) {
+      const refusal = extractGeminiImageRefusal(responseBody);
+      if (refusal) {
+        throw createImageRefusalError(refusal.reason, { code: refusal.code });
+      }
+      throw createImageRefusalError("Antigravity returned no image for this prompt", { code: "no_image_returned" });
+    }
     return {
       created: nowSec(),
-      data: images.length > 0 ? images : [{ b64_json: "", revised_prompt: prompt }],
+      data: images,
     };
   },
 };

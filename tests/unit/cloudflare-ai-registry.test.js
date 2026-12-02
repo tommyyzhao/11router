@@ -64,4 +64,13 @@ describe("cloudflare-ai registry model seeds (#5735)", () => {
     );
     expect(cloudflareAi.serviceKinds).toEqual(["llm", "image", "systemone"]);
   });
+
+  it("omits width/height for @cf/black-forest-labs/flux-1-schnell so Cloudflare does not return AiError 5006", async () => {
+    const { default: adapter } = await import("../../open-sse/handlers/imageProviders/cloudflareAi.js");
+    const body = await adapter.buildBody("@cf/black-forest-labs/flux-1-schnell", {
+      prompt: "test apple",
+      size: "1024x1024",
+    });
+    expect(body).toEqual({ prompt: "test apple" });
+  });
 });

@@ -24,6 +24,7 @@ import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { capabilitiesFromServiceKind, getCapabilitiesForModel, aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { stripThinkingSuffix } from "open-sse/translator/concerns/thinkingUnified.js";
+import { getImageAdapter } from "open-sse/handlers/imageProviders/index.js";
 
 // Qoder shares one live resolver across intl (qoder) and CN (qoder-cn); the
 // credentials carry the provider id so qoderModels picks the right region's
@@ -356,6 +357,31 @@ function comboSeatLimits(combo, combosByName, visiting = new Set()) {
   };
 }
 
+function getEffectiveConnectionStatus(conn) {
+  const isCooldown = Object.entries(conn || {}).some(
+    ([k, v]) => k.startsWith("modelLock_") && v && new Date(v).getTime() > Date.now()
+  );
+  return conn?.testStatus === "unavailable" && !isCooldown ? "active" : conn?.testStatus;
+}
+
+function getImageConnectionIssue(conn, providerId) {
+  if (!conn) return "Not logged in on 9router";
+  if (conn.isActive === false) return "Provider disabled on 9router";
+  const status = getEffectiveConnectionStatus(conn);
+  if (status === "expired") return "Session expired — log in again on 9router";
+  if (status === "error") {
+    return conn.lastError
+      ? `Auth error: ${String(conn.lastError).slice(0, 120)}`
+      : "Connection error — check login on 9router";
+  }
+  if (status === "unavailable") return "Account cooling down / rate-limited";
+  const adapter = getImageAdapter(providerId);
+  if (adapter?.canUseCredentials && !adapter.canUseCredentials(conn)) {
+    return "Account plan not entitled to image generation";
+  }
+  return null;
+}
+
 /**
  * Build OpenAI-format models list filtered by service kinds.
  * @param {string[]} kindFilter - List of service kinds to include (e.g. ["llm"], ["webSearch","webFetch"]).
@@ -365,11 +391,16 @@ export async function buildModelsList(kindFilter, options = {}) {
   // 9router instance's fetchCompatibleModelIds — skip dynamic fetch to break
   // cross-instance recursive loops.
   const skipDynamicFetch = options.skipDynamicFetch === true;
+  const includeUnavailable = options.includeUnavailable === true;
+  const isImageList = Array.isArray(kindFilter) && kindFilter.includes("image");
+  let dbUnavailable = false;
+  let allConnections = [];
   let connections = [];
   try {
-    connections = await getProviderConnections();
-    connections = connections.filter(c => c.isActive !== false);
+    allConnections = await getProviderConnections();
+    connections = allConnections.filter(c => c.isActive !== false);
   } catch (e) {
+    dbUnavailable = true;
     console.log("Could not fetch providers, returning all models");
   }
 
@@ -403,9 +434,29 @@ export async function buildModelsList(kindFilter, options = {}) {
   const isDisabled = (alias, modelId) => Array.isArray(disabledByAlias[alias]) && disabledByAlias[alias].includes(modelId);
 
   const activeConnectionByProvider = new Map();
+  const providerIssueByProvider = new Map();
   for (const conn of connections) {
+    if (isImageList) {
+      const issue = getImageConnectionIssue(conn, conn.provider);
+      if (issue) {
+        if (!providerIssueByProvider.has(conn.provider)) {
+          providerIssueByProvider.set(conn.provider, issue);
+        }
+        continue;
+      }
+    }
     if (!activeConnectionByProvider.has(conn.provider)) {
       activeConnectionByProvider.set(conn.provider, conn);
+    }
+  }
+  if (includeUnavailable) {
+    for (const conn of allConnections) {
+      if (!activeConnectionByProvider.has(conn.provider) && !providerIssueByProvider.has(conn.provider)) {
+        providerIssueByProvider.set(
+          conn.provider,
+          conn.isActive === false ? "Provider disabled on 9router" : "Not logged in on 9router"
+        );
+      }
     }
   }
 
@@ -458,7 +509,7 @@ export async function buildModelsList(kindFilter, options = {}) {
     models.push(entry);
   }
 
-  if (connections.length === 0) {
+  if ((dbUnavailable || (connections.length === 0 && !includeUnavailable))) {
     // DB unavailable -> return static models, filtered by per-model kind
     for (const [alias, providerModels] of Object.entries(PROVIDER_MODELS)) {
       const providerId = ALIAS_TO_PROVIDER_ID[alias] || alias;
@@ -626,6 +677,7 @@ export async function buildModelsList(kindFilter, options = {}) {
           id: `${outputAlias}/${modelId}`,
           object: "model",
           owned_by: outputAlias,
+          ...(includeUnavailable ? { available: true } : {}),
         };
         // Live-catalog resolvers (kiro/qoder/github/clinepass) mostly only return
         // { id, name } — no per-model capability data. Fall back to the same
@@ -680,6 +732,34 @@ export async function buildModelsList(kindFilter, options = {}) {
           object: "model",
           kind: "webFetch",
           owned_by: outputAlias,
+        });
+      }
+    }
+  }
+
+  if (includeUnavailable && !dbUnavailable) {
+    const existingIds = new Set(models.map((m) => m.id));
+    for (const [alias, providerModels] of Object.entries(PROVIDER_MODELS)) {
+      const providerId = ALIAS_TO_PROVIDER_ID[alias] || alias;
+      const providerInfo = AI_PROVIDERS[providerId];
+      if (!providerMatchesKinds(providerId, kindFilter)) continue;
+      if (providerInfo?.hidden || providerInfo?.hiddenKinds?.some((k) => kindFilter.includes(k))) continue;
+      if (activeConnectionByProvider.has(providerId)) continue;
+      const outputAlias = (getProviderAlias(providerId) || PROVIDER_ID_TO_ALIAS[providerId] || alias).trim();
+      const reason = providerIssueByProvider.get(providerId) || "Not logged in on 9router";
+      for (const model of providerModels) {
+        if (!kindFilter.includes(modelKind(model))) continue;
+        if (isDisabled(outputAlias, model.id) || isDisabled(alias, model.id) || isDisabled(providerId, model.id)) continue;
+        const fullId = `${outputAlias}/${model.id}`;
+        if (existingIds.has(fullId)) continue;
+        existingIds.add(fullId);
+        models.push({
+          id: fullId,
+          object: "model",
+          owned_by: outputAlias,
+          name: model.name || model.id,
+          available: false,
+          unavailable_reason: reason,
         });
       }
     }

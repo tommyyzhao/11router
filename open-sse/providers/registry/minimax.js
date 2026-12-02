@@ -71,7 +71,7 @@ export default {
   ],
   serviceKinds: ["llm","image","imageToText","webSearch","tts"],
   ttsConfig: { baseUrl: "https://api.minimax.io/v1/t2a_v2", authType: "apikey", authHeader: "bearer", format: "minimax-tts" },
-  imageConfig: { baseUrl: "https://api.minimaxi.com/v1/images/generations" },
+  imageConfig: { baseUrl: "https://api.minimax.io/v1/image_generation" },
   searchViaChat: {
     defaultModel: "MiniMax-M2.7",
     endpoint: "https://api.minimaxi.com/v1/text/chatcompletion_v2",
