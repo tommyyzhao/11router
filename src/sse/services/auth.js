@@ -1,5 +1,5 @@
 import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools } from "@/lib/localDb";
-import { resolveConnectionProxyConfig, pickProxyPoolId } from "@/lib/network/connectionProxy";
+import { resolveConnectionProxyConfig, pickProxyPoolId, poolCooldownUntil } from "@/lib/network/connectionProxy";
 import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getEarliestModelLockUntil } from "open-sse/services/accountFallback.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
@@ -48,12 +48,25 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       const settings = await getSettings();
       const override = (settings.providerStrategies || {})[providerId] || {};
       const strategy = override.rotateStrategy || "none";
-      let pickedId = override.proxyPoolId || null;
+      let candidates = override.proxyPoolId ? [override.proxyPoolId] : [];
       if (strategy !== "none") {
         const allPools = await getProxyPools({ isActive: true });
-        const poolIds = allPools.filter(p => p.proxyUrl).map(p => p.id);
-        pickedId = pickProxyPoolId(poolIds, strategy, providerId);
+        candidates = allPools.filter(p => p.proxyUrl).map(p => p.id);
       }
+      // Skip exits whose quota upstream reported spent for this model (see chat.js 429 handling).
+      const live = candidates.filter(id => !poolCooldownUntil(id, model));
+      if (candidates.length && !live.length) {
+        const earliest = new Date(Math.min(...candidates.map(id => poolCooldownUntil(id, model)))).toISOString();
+        log.warn("AUTH", `${provider} | all ${candidates.length} proxy exits cooling down for ${model || "all"} (${formatRetryAfter(earliest)})`);
+        return {
+          allRateLimited: true,
+          retryAfter: earliest,
+          retryAfterHuman: formatRetryAfter(earliest),
+          lastError: "All proxy exits are rate limited",
+          lastErrorCode: 429,
+        };
+      }
+      const pickedId = strategy !== "none" ? pickProxyPoolId(live, strategy, providerId) : (live[0] || null);
       const resolvedProxy = await resolveConnectionProxyConfig({ proxyPoolId: pickedId || "" });
       return {
         id: "noauth",

@@ -9,6 +9,25 @@ function normalizeString(value) {
 // ─── Proxy pool rotation state (in-memory) ─────────────────────────
 const rotateState = new Map(); // providerId → { index }
 
+// ─── Proxy pool quota cooldown (in-memory) ─────────────────────────
+// Free no-auth upstreams (OpenCode Free) rate-limit per exit IP and per model,
+// and report the reset in `retry-after`. Remember spent (pool, model) pairs so
+// selection skips them until upstream says they reset.
+// ponytail: lost on restart (each spent exit costs one fast 429 to relearn); persist if restarts get frequent.
+const poolCooldown = new Map(); // `${poolId}|${model}` → untilMs
+
+export function coolPool(poolId, model, untilMs) {
+  if (poolId) poolCooldown.set(`${poolId}|${model || ""}`, untilMs);
+}
+
+export function poolCooldownUntil(poolId, model) {
+  const key = `${poolId}|${model || ""}`;
+  const until = poolCooldown.get(key) || 0;
+  if (until > Date.now()) return until;
+  if (until) poolCooldown.delete(key);
+  return 0;
+}
+
 /**
  * Pick one proxy pool ID from a list based on strategy.
  * round-robin: cycle sequentially (in-memory, resets on restart)

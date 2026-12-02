@@ -161,7 +161,10 @@ function nativeSession(headers) {
   return null;
 }
 
-// Upstream free-tier quota is accounted per session. Minting a fresh
+// Note (live probes 2026-11-23): the free quota itself is keyed by exit IP (and
+// per model), not session — one session served 60/60 on a live exit, and fresh
+// sessions do not clear a spent exit. src/sse cools spent proxy pools instead.
+// Historical rationale for session reuse: minting a fresh
 // x-opencode-session on every request burns through it and surfaces as
 // 429 FreeUsageLimitError with growing reset-after delays, while the real
 // CLI reuses one long-lived canonical session per conversation. Mirror

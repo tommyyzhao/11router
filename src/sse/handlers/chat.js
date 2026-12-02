@@ -21,6 +21,10 @@ import { handleComboChat, handleFusionChat, detectRequiredCapabilities } from "o
 import { augmentModelsWithCapacityAdapter, withCapacityAdapterStripping, getActiveAdapterStrategy } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
 import { HTTP_STATUS, MAX_REQUEST_BODY_BYTES, MAX_REQUEST_MESSAGES } from "open-sse/config/runtimeConfig.js";
+import { coolPool } from "@/lib/network/connectionProxy";
+
+// Cooldown for a no-auth proxy exit whose 429 carried no usable retry-after.
+const NOAUTH_POOL_DEFAULT_COOLDOWN_SEC = 60;
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
 import { resolveSessionIdentity } from "open-sse/utils/sessionManager.js";
 import * as log from "../utils/logger.js";
@@ -386,6 +390,21 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
     });
 
     if (result.success) return result.response;
+
+    // No-auth lanes have one virtual credential, so a quota 429 is a verdict on the
+    // exit IP, not the account: cool that pool for this model until upstream's
+    // retry-after, then re-select (getProviderCredentials skips cooled pools and
+    // reports allRateLimited when none remain). Load-shedding 429s are retried in the executor.
+    const noauthPoolId = credentials.id === "noauth" ? credentials.providerSpecificData?.connectionProxyPoolId : null;
+    if (noauthPoolId && result.status === HTTP_STATUS.RATE_LIMITED && !/overloaded/i.test(result.error || "")) {
+      const retrySec = Number(result.response?.headers?.get?.("retry-after")) || NOAUTH_POOL_DEFAULT_COOLDOWN_SEC;
+      coolPool(noauthPoolId, model, Date.now() + retrySec * 1000);
+      log.warn("FALLBACK", `⇄ ${provider}/${model} pool=${noauthPoolId} 429 (reset ${retrySec}s) → NEXT EXIT`);
+      lastError = result.error;
+      lastStatus = result.status;
+      lastHeaders = upstreamResponseHeaders(result.response?.headers);
+      continue;
+    }
 
     // Antigravity 409/429: refresh live quota to get exact resetAt before locking
     let quotaResetMs = null;
