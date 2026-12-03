@@ -69,6 +69,11 @@ export default {
     { id: "muse-spark-1.1", name: "Muse Spark 1.1", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "muse-spark-1.3-contributor", name: "Muse Spark 1.3 Contributor", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "muse-spark-1.2-contributor", name: "Muse Spark 1.2 Contributor", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
+    // Wonder is Responses-only for subscription keys: /chat/completions answers
+    // 403 client_attestation_denied ("Muse Code client only") while /responses
+    // completes normally with the same minted key, so it rides the same pinned
+    // transport as Spark rather than the default Chat Completions lane.
+    { id: "muse-wonder-1.0", name: "Muse Wonder 1.0", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
   ],
   passthroughModels: true,
   oauth: {
