@@ -74,6 +74,11 @@ export default {
     // completes normally with the same minted key, so it rides the same pinned
     // transport as Spark rather than the default Chat Completions lane.
     { id: "muse-wonder-1.0", name: "Muse Wonder 1.0", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
+    // Subscription-lane variant the Muse Code CLI sends with contributor mode on.
+    // Not a Model API id (dev.meta.ai: contributor mode is unavailable for Wonder
+    // there), so it has no pricing entry — but upstream serves it on /responses
+    // and 403s it on /chat/completions exactly like the plain id (issue #5358).
+    { id: "muse-wonder-1.0-contributor", name: "Muse Wonder 1.0 Contributor", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
   ],
   passthroughModels: true,
   oauth: {
