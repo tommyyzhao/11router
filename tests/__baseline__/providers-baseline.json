@@ -647,6 +647,7 @@
       },
       {
         "format": "claude",
+        "thinkingFormat": "minimax",
         "baseUrl": "https://api.minimaxi.com/anthropic/v1/messages",
         "urlSuffix": "?beta=true",
         "headers": {
@@ -699,6 +700,7 @@
       },
       {
         "format": "claude",
+        "thinkingFormat": "minimax",
         "baseUrl": "https://api.minimax.io/anthropic/v1/messages",
         "urlSuffix": "?beta=true",
         "headers": {

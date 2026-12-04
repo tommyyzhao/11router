@@ -282,6 +282,13 @@ export const PROVIDER_CAPABILITIES = {
     "mistral-large-4-0": { vision: true, contextWindow: 1048576 },
     "deepseek-v4-1-flash-1017": { vision: true, reasoning: true, thinkingFormat: "deepseek", thinkingEffortSupported: true, contextWindow: 1000000, maxOutput: 384000 },
   },
+  // MiniMax first-party API: M3.1 Flash always thinks and takes reasoning_effort
+  // low|medium|high|xhigh|max on the OpenAI endpoint (probed live 2026-12-04:
+  // low ~200-430 output tokens, high ~500-650, omitted ~1300-1800). The
+  // adaptive `thinking` switch alone ignores the requested level.
+  "minimax": {
+    "MiniMax-M3.1-Flash": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 512000 },
+  },
   // NVIDIA NIM is OpenAI-compatible → rejects MiniMax/GLM native `thinking` field.
   // Force openai reasoning_effort format for its reasoning models. #issue
   "nvidia": {
@@ -577,6 +584,7 @@ PROVIDER_CAPABILITIES.dv = PROVIDER_CAPABILITIES["devin-cli"];
 PROVIDER_CAPABILITIES.devin = PROVIDER_CAPABILITIES["devin-cli"];
 // The global mcode site serves the same catalog — share the capability table.
 PROVIDER_CAPABILITIES["minimax-code-global"] = PROVIDER_CAPABILITIES["minimax-code"];
+PROVIDER_CAPABILITIES["minimax-cn"] = PROVIDER_CAPABILITIES["minimax"];
 // SenseNova intl: limits from token.sensenova.ai/v1/models (context_length 262144,
 // max_output_length 65536, text+image in, reasoning) — below the CN 1M window, so
 // scoped to the intl provider; CN entries keep their own values.

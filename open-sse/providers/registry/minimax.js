@@ -48,6 +48,8 @@ export default {
     },
     {
       format: "claude",
+      // The Claude endpoint drops output_config (quirk above); keep its adaptive switch.
+      thinkingFormat: "minimax",
       baseUrl: "https://api.minimax.io/anthropic/v1/messages",
       urlSuffix: "?beta=true",
       headers: { ...CLAUDE_API_HEADERS },
