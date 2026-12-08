@@ -35,7 +35,7 @@ describe("OpenCode Go model catalog", () => {
       "hy4-flash", "qwen3.8-max", "qwen3.8-flash", "qwen3.7-plus", "qwen4-max",
       "hy3", "hy4-preview", "hy4", "grok-4.7", "gpt-5.6-luna", "gpt-6-luna",
       "muse-spark-1.2-contributor", "muse-spark-1.3-contributor",
-      "claude-haiku-5-5", "gemini-4-argon",
+      "claude-haiku-5-5", "gemini-4-argon", "jev-1.14",
     ]);
   });
 });

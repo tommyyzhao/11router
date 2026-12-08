@@ -77,7 +77,12 @@ export default {
     // translate onto the matched transport (chatCore guard).
     { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", targetFormat: "claude", supportedFormats: ["claude"] },
     { id: "gemini-4-argon", name: "Gemini 4 Argon", targetFormat: "gemini", supportedFormats: ["gemini"] },
+    { id: "jev-1.14", name: "Jev 1.14", kind: "systemone" },
   ],
+  serviceKinds: ["llm", "systemone"],
+  systemoneConfig: {
+    baseUrl: "https://opencode.ai/inference/go/systemone/v1/systemone",
+  },
   // Live catalogue; ids outside this curated list get their endpoint lane from the
   // family regex in providers/models/helpers.js (opencodeFamilyFormats).
   modelsFetcher: { url: "https://opencode.ai/inference/go/v1/models", type: "opencode-go" },

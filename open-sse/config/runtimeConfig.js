@@ -74,6 +74,11 @@ export const MAX_REQUEST_BODY_BYTES = envMs("MAX_REQUEST_BODY_BYTES", 50 * 1024 
 // max is ~500 messages; 50000 is 100x headroom, never a real conversation).
 // Env: MAX_REQUEST_MESSAGES.
 export const MAX_REQUEST_MESSAGES = envMs("MAX_REQUEST_MESSAGES", 50000);
+// MiniMax Code gateways can delay headers until generation has finished.
+export const MINIMAX_CODE_RESPONSE_HEADERS_TIMEOUT_MS = envMs(
+  "MINIMAX_CODE_RESPONSE_HEADERS_TIMEOUT_MS",
+  FETCH_CONNECT_TIMEOUT_MS
+);
 
 // Keep-alive socket TTL. Cap it below upstream/edge idle windows (Cloudflare, AWS Global
 // Accelerator / NVIDIA NIM) that drop idle sockets without a TCP RST. keepAliveMaxTimeout is
