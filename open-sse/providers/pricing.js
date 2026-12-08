@@ -185,6 +185,8 @@ export const MODEL_PRICING = {
   "glm-5":                        { input: 1.00,  output: 4.00,  cached: 0.50,  reasoning: 6.00,   cache_creation: 1.00  },
 
   // === MiniMax ===
+  // platform.minimax.io/docs/pricing/overview (2026-12-07).
+  "MiniMax-M4":                   { input: 0.80,  output: 3.10,  cached: 0.05,  reasoning: 3.10,   cache_creation: 0.80  },
   "MiniMax-M3":                   { input: 0.30,  output: 1.20,  cached: 0.06,  reasoning: 1.80,   cache_creation: 0.30  },
   // https://api.minimax.io — lowercase Cline Pass id, same public M3 rates.
   "minimax-m3":                   { input: 0.30,  output: 1.20,  cached: 0.06,  reasoning: 1.80,   cache_creation: 0.30  },

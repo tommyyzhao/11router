@@ -281,6 +281,10 @@ export const PROVIDER_CAPABILITIES = {
   // adaptive `thinking` switch alone ignores the requested level.
   "minimax": {
     "MiniMax-M3.1-Flash": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 512000 },
+    // M4 (2026-12-03), probed live 2026-12-07: always thinks (effort none / thinking
+    // disabled → 400 "requires adaptive thinking"), effort minimal..max, vision,
+    // max_tokens > 262144 → 400.
+    "MiniMax-M4": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 262144 },
   },
   // NVIDIA NIM is OpenAI-compatible → rejects MiniMax/GLM native `thinking` field.
   // Force openai reasoning_effort format for its reasoning models. #issue

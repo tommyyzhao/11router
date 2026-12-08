@@ -114,6 +114,8 @@ const PATTERN_THINKING = [
   // MiniMax first-party API (OpenAI endpoint reasoning_effort; docs list low..max, no off).
   { provider: "minimax", pattern: "MiniMax-M3.1-Flash", levels: ["low", "medium", "high", "xhigh", "max"] },
   { provider: "minimax-cn", pattern: "MiniMax-M3.1-Flash", levels: ["low", "medium", "high", "xhigh", "max"] },
+  { provider: "minimax", pattern: "MiniMax-M4", levels: ["minimal", "low", "medium", "high", "xhigh", "max"] },
+  { provider: "minimax-cn", pattern: "MiniMax-M4", levels: ["minimal", "low", "medium", "high", "xhigh", "max"] },
   // Mistral Vibe CLI 3.1 (probed live 2026-11-20 on api.mistral.ai): large-4 =
   // low/medium/high and rejects max; the GLM 5.3 pair = low/high/max and
   // rejects medium with a 400 ("supported values: ['low', 'high', 'max']");
