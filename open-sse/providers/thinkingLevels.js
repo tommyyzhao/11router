@@ -124,6 +124,8 @@ const PATTERN_THINKING = [
   { provider: "mistral", pattern: "mistral-medium-3.5", levels: ["none", "high"] },
   { provider: "mistral", pattern: "mistral-medium-latest", levels: ["none", "high"] },
   { provider: "mistral", pattern: "mistral-vibe-cli-*", levels: ["none", "high"] },
+  // 400 on medium: "supported values: ['none', 'low', 'high', 'xhigh', 'max']" (2026-12-07).
+  { provider: "mistral", pattern: "deepseek-v4-1-flash*", levels: ["none", "low", "high", "xhigh", "max"] },
 ];
 
 // OpenAI documents reasoning.effort "max" for GPT-5.6 and GPT-6 (#5186). The codex rows

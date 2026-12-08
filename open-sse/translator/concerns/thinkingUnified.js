@@ -177,6 +177,17 @@ function toLevel(cfg) {
   return null;
 }
 
+const EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max"];
+
+// quirks.strictReasoningEffort: the upstream 400s on any level outside the declared
+// set (Mistral), so take the nearest served level at or above, else the highest.
+function clampToServedLevel(level, supportedLevels) {
+  const rank = EFFORT_ORDER.indexOf(level);
+  const served = supportedLevels?.filter((l) => EFFORT_ORDER.includes(l));
+  if (rank < 0 || !served?.length || served.includes(level)) return level;
+  return served.find((l) => EFFORT_ORDER.indexOf(l) > rank) || served[served.length - 1];
+}
+
 function normalizeOpenAILevel(level, supportedLevels) {
   if (level !== "max" && level !== "ultra") return level;
   if (supportedLevels?.includes(level)) return level;
@@ -273,7 +284,7 @@ function stripAll(body) {
 }
 
 // Apply unified thinking config to body in the resolved provider-native format.
-function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "", budgetPassthrough = false) {
+function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "", budgetPassthrough = false, strictLevels = false) {
   const none = cfg.mode === "none";
   const canDisable = caps.thinkingCanDisable !== false;
   // Model cannot disable thinking → clamp "none" to minimal effort instead.
@@ -283,7 +294,7 @@ function applyFormat(fmt, body, cfg, caps, supportedLevels, display, model = "",
     case "openai": {
       if (none && canDisable) { body.reasoning_effort = "none"; break; }
       const level = toLevel(eff);
-      if (level) body.reasoning_effort = normalizeOpenAILevel(level, supportedLevels);
+      if (level) body.reasoning_effort = strictLevels ? clampToServedLevel(level, supportedLevels) : normalizeOpenAILevel(level, supportedLevels);
       break;
     }
     case "openai-responses": {
@@ -481,6 +492,7 @@ export function applyThinking(targetFormat, model, body, provider = null, intent
   // An OpenAI-shaped client's ask arrives via the captured intent instead.
   const display = typeof body.thinking?.display === "string" ? body.thinking.display : intent?.display;
   stripAll(body);
-  applyFormat(fmt, body, cfg, caps, supportedLevels, display, cleanModel, isOpenAICompatibleNode(provider));
+  applyFormat(fmt, body, cfg, caps, supportedLevels, display, cleanModel, isOpenAICompatibleNode(provider),
+    !!PROVIDERS[provider]?.quirks?.strictReasoningEffort);
   return body;
 }

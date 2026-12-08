@@ -275,13 +275,6 @@ const DEVIN_CLI_GPT_CAPS = { vision: true, reasoning: true, search: true, thinki
  * Provider-specific capability overrides. Keyed by provider alias/id.
  */
 export const PROVIDER_CAPABILITIES = {
-  // Native /v1/models resolves latest to Large 4 (2026-11-13); older Large IDs and resellers keep their own limits.
-  "mistral": {
-    "mistral-large-latest": { vision: true, contextWindow: 1048576 },
-    "mistral-large-4": { vision: true, contextWindow: 1048576 },
-    "mistral-large-4-0": { vision: true, contextWindow: 1048576 },
-    "deepseek-v4-1-flash-1017": { vision: true, reasoning: true, thinkingFormat: "deepseek", thinkingEffortSupported: true, contextWindow: 1000000, maxOutput: 384000 },
-  },
   // MiniMax first-party API: M3.1 Flash always thinks and takes reasoning_effort
   // low|medium|high|xhigh|max on the OpenAI endpoint (probed live 2026-12-04:
   // low ~200-430 output tokens, high ~500-650, omitted ~1300-1800). The
@@ -623,6 +616,9 @@ PROVIDER_CAPABILITIES["mistral"] = {
   "mistral-medium-3.5":      { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 262144 },
   "mistral-vibe-cli-latest": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 262144 },
   "mistral-medium-latest":   { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 262144 },
+  // Mistral serves DeepSeek on its own wire: plain reasoning_effort, and a
+  // DeepSeek-style thinking:{type} 422s (extra_forbidden). Probed 2026-12-07.
+  "deepseek-v4-1-flash-1017": { vision: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: true, contextWindow: 1000000, maxOutput: 384000 },
 };
 
 /**

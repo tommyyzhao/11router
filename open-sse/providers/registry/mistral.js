@@ -44,6 +44,9 @@ export default {
       // (what Vibe CLI 3.1 sends; without it an exhausted API budget 402s with
       // billing_api_budget_exhausted). Probed 2026-12-07, all 9 lineup models.
       requestMetadata: { call_source: "vibe_code" },
+      // 400s on any reasoning_effort outside a model's served set (thinkingLevels.js):
+      // clamp to the nearest served level instead of forwarding the client's.
+      strictReasoningEffort: true,
       // mistral-large-4 streams thinking as content-block arrays in delta.content
       // (not reasoning_content) — the passthrough lane lifts them so
       // OpenAI-shaped clients see canonical reasoning_content + string content.
