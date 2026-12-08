@@ -123,6 +123,11 @@ export class DefaultExecutor extends BaseExecutor {
       if (this.config.quirks?.dropClientMetadata) {
         delete transformed.client_metadata;
       }
+      // quirk: provider-owned body metadata (chatCore strips client `metadata` first)
+      if (this.config.quirks?.requestMetadata) {
+        if (transformed === body) transformed = { ...transformed };
+        transformed.metadata = { ...this.config.quirks.requestMetadata };
+      }
       stripUnsupportedParams(this.provider, model, transformed);
     }
 

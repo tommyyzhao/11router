@@ -40,6 +40,10 @@ export default {
     validateUrl: "https://api.mistral.ai/v1/models",
     quirks: {
       dropClientMetadata: true,
+      // Bills completions to the plan's Vibe budget instead of the API budget
+      // (what Vibe CLI 3.1 sends; without it an exhausted API budget 402s with
+      // billing_api_budget_exhausted). Probed 2026-12-07, all 9 lineup models.
+      requestMetadata: { call_source: "vibe_code" },
       // mistral-large-4 streams thinking as content-block arrays in delta.content
       // (not reasoning_content) — the passthrough lane lifts them so
       // OpenAI-shaped clients see canonical reasoning_content + string content.
