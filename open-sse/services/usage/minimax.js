@@ -232,3 +232,20 @@ export async function getMiniMaxUsage(apiKey, provider, proxyOptions = null) {
 
   return { message: lastErrorMessage ? `MiniMax connected. Unable to fetch usage: ${lastErrorMessage}` : "MiniMax connected. Unable to fetch usage." };
 }
+
+/**
+ * After a Token Plan 402 (code 2067), when does the exhausted text quota reset?
+ * Returns the latest resetAt (ms) among non-video buckets at 0% remaining, else null
+ * (stale/raced data → caller keeps its normal short backoff).
+ */
+export async function getMiniMaxExhaustedResetMs(apiKey, provider, proxyOptions = null) {
+  const usage = await getMiniMaxUsage(apiKey, provider, proxyOptions);
+  const resets = Object.entries(usage?.quotas || {})
+    .filter(([name, q]) => !/^video/i.test(name) && q?.remainingPercentage <= 0 && q.resetAt)
+    .map(([, q]) => Date.parse(q.resetAt))
+    .filter((ms) => ms > Date.now());
+  return resets.length ? Math.max(...resets) : null;
+}
+
+export const isMiniMaxPlanExhausted = (status, errorText) =>
+  Number(status) === 402 && /\(2067\)|token plan usage limit/i.test(String(errorText || ""));

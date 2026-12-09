@@ -8,6 +8,7 @@ import {
   isValidApiKey,
 } from "../services/auth.js";
 import { handleAntigravityQuotaError, clearAntigravityStrikes } from "../services/antigravityQuota.js";
+import { getMiniMaxExhaustedResetMs, isMiniMaxPlanExhausted } from "open-sse/services/usage/minimax.js";
 import { getSettings } from "@/lib/localDb";
 import { updateMuseSubscriptionUsage } from "@/lib/db/index.js";
 import { getModelInfo, getComboModels } from "../services/model.js";
@@ -423,6 +424,12 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         refreshedCredentials.accessToken, credentials.providerSpecificData
       );
       if (quotaResetMs) resetsAtMs = quotaResetMs;
+    }
+    // MiniMax Token Plan exhausted: the 402 carries no reset time, so read it from the
+    // quota endpoint and hold the connection until the window ends (not a 2-min backoff).
+    if ((provider === "minimax" || provider === "minimax-cn") && isMiniMaxPlanExhausted(result.status, result.error)) {
+      const mmReset = await getMiniMaxExhaustedResetMs(refreshedCredentials.apiKey, provider).catch(() => null);
+      if (mmReset) resetsAtMs = mmReset;
     }
 
     // Exhausted Antigravity model is blocked only in RAM cache until upstream resetAt.
