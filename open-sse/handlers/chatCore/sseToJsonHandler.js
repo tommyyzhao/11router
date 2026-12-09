@@ -291,6 +291,17 @@ export async function handleForcedSSEToJson({ providerResponse, sourceFormat, ta
       } else {
         const message = { role: "assistant", content: textContent || (hasToolCalls ? null : "") };
         if (hasToolCalls) message.tool_calls = toolCalls;
+        if (body?.include_reasoning === true || clientRawRequest?.body?.include_reasoning === true) {
+          const rParts = [];
+          for (const item of jsonResponse.output || []) {
+            if (item?.type === "reasoning" && Array.isArray(item.summary)) {
+              for (const s of item.summary) {
+                if (typeof s?.text === "string" && s.text.trim()) rParts.push(s.text);
+              }
+            }
+          }
+          if (rParts.length > 0) message.reasoning_content = rParts.join("\n\n");
+        }
         const responseDone = jsonResponse.status === "completed" || jsonResponse.status === "done";
         const finishReason = hasToolCalls ? "tool_calls" : (responseDone ? "stop" : (jsonResponse.status || "stop"));
         finalResp = {
@@ -360,11 +371,12 @@ export async function handleForcedSSEToJson({ providerResponse, sourceFormat, ta
     // a 90%-cached request from a cheap one without this.
     if (usage && Object.keys(usage).length > 0) parsed.usage = usage;
 
-    // Strip reasoning_content only when content is non-empty.
+    // Strip reasoning_content only when content is non-empty and caller did not opt in.
     // When content is empty (e.g. thinking models that used all tokens for reasoning),
-    // reasoning_content is the only useful output and must be preserved.
+    // or when caller explicitly passed include_reasoning: true, preserve reasoning_content.
     // Claude clients receive the shared Anthropic conversion below.
-    if (sourceFormat !== FORMATS.CLAUDE && parsed?.choices) {
+    const preserveReasoning = body?.include_reasoning === true || clientRawRequest?.body?.include_reasoning === true;
+    if (sourceFormat !== FORMATS.CLAUDE && !preserveReasoning && parsed?.choices) {
       for (const choice of parsed.choices) {
         if (choice?.message?.reasoning_content && choice.message.content) {
           delete choice.message.reasoning_content;

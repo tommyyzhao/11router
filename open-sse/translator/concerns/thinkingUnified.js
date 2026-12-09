@@ -108,12 +108,15 @@ export function extractThinking(body) {
 // OpenAI has no equivalent for, so the intent cannot survive translation on its own.
 export function captureThinking(body) {
   const cfg = extractThinking(body);
-  if (!cfg || cfg.mode === "none") return cfg;
   const display = openAIThinkingDisplay(body);
+  if (!cfg) return display ? { display } : null;
+  if (cfg.mode === "none") return cfg;
   return display ? { ...cfg, display } : cfg;
 }
 
 function openAIThinkingDisplay(body) {
+  // Explicit opt-in flag from OpenAI-compatible clients requesting reasoning_content.
+  if (body.include_reasoning === true) return "summarized";
   // Responses API: reasoning.summary is the explicit request for reasoning text.
   if (body.reasoning && typeof body.reasoning === "object") {
     const summary = body.reasoning.summary;
@@ -271,6 +274,7 @@ function stripAll(body) {
   delete body.thinking;
   delete body.reasoning_effort;
   delete body.reasoning;
+  delete body.include_reasoning;
   delete body.thinkingConfig;
   delete body.enable_thinking;
   delete body.thinking_budget;
@@ -475,7 +479,8 @@ export function applyThinking(targetFormat, model, body, provider = null, intent
   if (!body || typeof body !== "object") return body;
 
   const { cleanModel, override } = parseSuffix(model);
-  const cfg = override || intent || extractThinking(body);
+  const intentCfg = intent && intent.mode ? intent : null;
+  const cfg = override || intentCfg || extractThinking(body);
   const caps = getCapabilitiesForModel(provider, cleanModel);
 
   // Model cannot reason → strip any stray thinking fields.
@@ -483,7 +488,10 @@ export function applyThinking(targetFormat, model, body, provider = null, intent
     stripAll(body);
     return body;
   }
-  if (!cfg) return body;
+  if (!cfg) {
+    delete body.include_reasoning;
+    return body;
+  }
 
   const fmt = resolveFormat(targetFormat, cleanModel, provider);
   const supportedLevels = getThinkingLevels(provider, cleanModel);

@@ -339,10 +339,11 @@ export async function handleNonStreamingResponse({ providerResponse, provider, m
     translatedResponse.usage = filterUsageForFormat(addBufferToUsage(translatedResponse.usage), sourceFormat);
   }
 
-  // Strip reasoning_content only when content is non-empty.
+  // Strip reasoning_content only when content is non-empty and caller did not opt in.
   // When content is empty (e.g. thinking models that used all tokens for reasoning),
-  // reasoning_content is the only useful output and must be preserved.
-  if (!isClaudeMessageResponse && !isResponsesResponse && translatedResponse?.choices) {
+  // or when caller explicitly passed include_reasoning: true, preserve reasoning_content.
+  const preserveReasoning = body?.include_reasoning === true || clientRawRequest?.body?.include_reasoning === true;
+  if (!isClaudeMessageResponse && !isResponsesResponse && !preserveReasoning && translatedResponse?.choices) {
     for (const choice of translatedResponse.choices) {
       if (choice?.message?.reasoning_content && choice.message.content) {
         delete choice.message.reasoning_content;

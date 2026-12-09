@@ -256,6 +256,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   // chat backends never see store/metadata after translation either.
   if (translatedBody && typeof translatedBody === "object") {
     translatedBody = stripStrictOpenAiExtras(translatedBody);
+    delete translatedBody.include_reasoning;
   }
 
   // Tool normalization: MCP-equivalent built-in dedup (Claude clients) + same-name
