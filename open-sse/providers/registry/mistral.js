@@ -40,10 +40,6 @@ export default {
     validateUrl: "https://api.mistral.ai/v1/models",
     quirks: {
       dropClientMetadata: true,
-      // Bills completions to the plan's Vibe budget instead of the API budget
-      // (what Vibe CLI 3.1 sends; without it an exhausted API budget 402s with
-      // billing_api_budget_exhausted). Probed 2026-12-07, all 9 lineup models.
-      requestMetadata: { call_source: "vibe_code" },
       // 400s on any reasoning_effort outside a model's served set (thinkingLevels.js):
       // clamp to the nearest served level instead of forwarding the client's.
       strictReasoningEffort: true,

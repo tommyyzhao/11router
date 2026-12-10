@@ -153,6 +153,7 @@ import p156 from "./parallel.js";
 import p157 from "./opendesign-go.js";
 import p158 from "./deeprelay.js";
 import p159 from "./qwencloud.js";
+import p160 from "./desearch.js";
 export default [
   p0,
   p1,
@@ -306,4 +307,5 @@ export default [
   p157,
   p158,
   p159,
+  p160,
 ];

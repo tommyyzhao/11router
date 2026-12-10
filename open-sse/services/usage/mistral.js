@@ -181,7 +181,7 @@ async function probeMinuteRateLimits(apiKey, proxyOptions, cacheKey, force) {
           messages: [{ role: "user", content: "1" }],
           max_tokens: 1,
           stream: false,
-          // Vibe budget, like routed traffic (see registry quirk requestMetadata).
+          // Vibe budget, like routed traffic (see executors/mistral.js).
           metadata: { call_source: "vibe_code" },
         }),
       },
