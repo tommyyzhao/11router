@@ -3,6 +3,7 @@ import { getProviderConnectionById } from "@/models";
 import { isOpenAICompatibleProvider, isAnthropicCompatibleProvider } from "@/shared/constants/providers";
 import { GEMINI_CONFIG, ZED_HOSTED_CONFIG } from "@/lib/oauth/constants/oauth";
 import { refreshGoogleToken, refreshCodexToken, updateProviderCredentials } from "@/sse/services/tokenRefresh";
+import { withCredentialRefreshLock } from "open-sse/services/oauthCredentialManager.js";
 import { resolveOllamaLocalHost } from "open-sse/config/providers.js";
 import { getModelsByProviderId } from "open-sse/config/providerModels.js";
 import { ANTIGRAVITY_IDE_BASE_URL, ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION } from "open-sse/providers/shared.js";
@@ -143,13 +144,36 @@ const buildOAuthResolver = ({ refreshFn, fetchFn, parseFn, errorLabel }) => asyn
   try {
     let response = await fetchFn(accessToken, connection);
     if (!response.ok && (response.status === 401 || response.status === 403) && refreshToken) {
-      const refreshed = await refreshFn(connection);
+      const refreshed = await withCredentialRefreshLock(connection.provider, connection, async () => {
+        const latest = connection.id ? await getProviderConnectionById(connection.id) : null;
+        if (latest?.accessToken && latest.accessToken !== accessToken) {
+          return {
+            accessToken: latest.accessToken,
+            refreshToken: latest.refreshToken,
+            alreadyRefreshed: true,
+          };
+        }
+        const target = latest || connection;
+        const result = await refreshFn(target);
+        if (result?.accessToken) {
+          const update = {
+            accessToken: result.accessToken,
+            refreshToken: result.refreshToken || target.refreshToken || refreshToken,
+            expiresIn: result.expiresIn,
+            ...(result.idToken ? { idToken: result.idToken } : {}),
+            ...(result.lastRefreshAt ? { lastRefreshAt: result.lastRefreshAt } : {}),
+          };
+          if (result.providerSpecificData) {
+            update.providerSpecificData = {
+              ...(target.providerSpecificData || {}),
+              ...result.providerSpecificData,
+            };
+          }
+          await updateProviderCredentials(connection.id, update);
+        }
+        return result;
+      });
       if (refreshed?.accessToken) {
-        await updateProviderCredentials(connection.id, {
-          accessToken: refreshed.accessToken,
-          refreshToken: refreshed.refreshToken || refreshToken,
-          expiresIn: refreshed.expiresIn,
-        });
         connection.accessToken = refreshed.accessToken;
         if (refreshed.refreshToken) connection.refreshToken = refreshed.refreshToken;
         response = await fetchFn(refreshed.accessToken, connection);

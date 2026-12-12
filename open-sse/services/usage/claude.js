@@ -140,6 +140,12 @@ async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
       };
     }
 
+    // Surface 401 directly so /api/usage/[connectionId] force-refreshes and retries
+    // instead of swallowing it behind the legacy admin-permissions fallback.
+    if (oauthResponse.status === 401) {
+      return { message: "Authentication expired (401). Please re-authorize or refresh token." };
+    }
+
     // Cool down OAuth usage polling after a 429 (quota endpoint only)
     if (oauthResponse.status === 429) {
       oauthCooldown.set(accessToken, Date.now() + OAUTH_429_COOLDOWN_MS);

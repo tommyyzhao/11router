@@ -13,6 +13,7 @@ import { stripThinkingSuffix } from "../translator/concerns/thinkingUnified.js";
 import { extractClaudeSessionIdFromUserId, finalizeClaudeRequest, applyClaudeRequestHeaders, isOfficialAnthropicBase, needsClaudeIdentity, ensureClaudeAccountIdentity } from "../utils/claudeCloaking.js";
 import { wantsGeminiLongDecode, withGeminiLongDecode } from "../utils/geminiLongDecode.js";
 import { claudeTlsFetch, isClaudeTlsReady, isClaudeTlsCertError, disableClaudeTls } from "../services/claudeTlsClient.js";
+import { dedupRefresh } from "../services/tokenRefresh/dedup.js";
 
 // wreq-js drives the proxy tunnel itself, so proxyAwareFetch hands it the resolved proxy URL.
 // A cert failure (TLS-inspecting proxy/antivirus) replays once on the native path, which owns the insecure fallback.
@@ -361,7 +362,7 @@ export class DefaultExecutor extends BaseExecutor {
     if (!refresher) return null;
 
     try {
-      const result = await refresher();
+      const result = await dedupRefresh(this.provider, credentials.refreshToken, () => refresher(), log);
       if (result) log?.info?.("TOKEN", `${this.provider} refreshed`);
       return result;
     } catch (error) {
@@ -378,7 +379,12 @@ export class DefaultExecutor extends BaseExecutor {
     }, proxyOptions);
     if (!response.ok) return null;
     const tokens = await response.json();
-    return { accessToken: tokens.access_token, refreshToken: tokens.refresh_token || body.refresh_token, expiresIn: tokens.expires_in };
+    return {
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token || body.refresh_token,
+      expiresIn: tokens.expires_in,
+      ...(tokens.org_id ? { providerSpecificData: { orgId: tokens.org_id } } : {}),
+    };
   }
 
   async refreshWithForm(url, params, proxyOptions = null) {

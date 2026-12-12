@@ -321,10 +321,10 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
     newBackoffLevel = 0;
   } else if (resetsAtMs && resetsAtMs > Date.now()) {
     shouldFallback = true;
-    // Antigravity / MiniMax quota APIs and Anthropic's unified 5h/7d windows provide an
+    // Antigravity / MiniMax / Muse quota APIs and Anthropic's unified 5h/7d windows provide an
     // exact reset. Do not truncate those to the generic 30-minute cap.
     const providerId = resolveProviderId(provider);
-    cooldownMs = ["antigravity", "claude", "minimax", "minimax-cn"].includes(providerId)
+    cooldownMs = ["antigravity", "claude", "minimax", "minimax-cn", "muse"].includes(providerId)
       ? resetsAtMs - Date.now()
       : Math.min(resetsAtMs - Date.now(), MAX_RATE_LIMIT_COOLDOWN_MS);
     newBackoffLevel = 0;

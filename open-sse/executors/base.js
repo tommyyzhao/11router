@@ -94,7 +94,17 @@ export class BaseExecutor {
   }
 
   parseError(response, bodyText) {
-    return { status: response.status, message: bodyText || `HTTP ${response.status}` };
+    let resetsAtMs;
+    if (response.status === HTTP_STATUS.RATE_LIMITED && bodyText) {
+      try {
+        const parsed = JSON.parse(bodyText);
+        const raw = parsed?.error?.resets_at ?? parsed?.resets_at;
+        if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+          resetsAtMs = raw < 1e12 ? raw * 1000 : raw;
+        }
+      } catch { /* non-JSON error body */ }
+    }
+    return { status: response.status, message: bodyText || `HTTP ${response.status}`, ...(resetsAtMs ? { resetsAtMs } : {}) };
   }
 
   async execute({ model, body, stream, credentials, signal, log, proxyOptions = null, providerOverrides = null, directFetch = null }) {

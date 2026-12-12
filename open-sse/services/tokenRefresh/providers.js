@@ -112,6 +112,14 @@ export async function refreshAccessToken(provider, refreshToken, credentials, lo
 
     if (!response.ok) {
       const errorText = await response.text();
+      const failure = classifyOAuthRefreshError(errorText, response.status);
+      if (failure.permanent) {
+        log?.error?.("TOKEN_REFRESH", `Refresh token for ${provider} is permanently invalid (${failure.code}). Re-auth required.`, {
+          status: response.status,
+          code: failure.code,
+        });
+        return { error: "unrecoverable_refresh_error", code: failure.code };
+      }
       log?.error?.("TOKEN_REFRESH", `Failed to refresh token for ${provider}`, {
         status: response.status,
         error: errorText,

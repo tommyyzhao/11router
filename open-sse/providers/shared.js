@@ -29,7 +29,7 @@ export function mapStainlessArch() {
 export const ANTHROPIC_API_VERSION = "2023-06-01";
 // Floor version only; the live value comes from npm (utils/claudeCliVersion.js)
 // and outbound claude-cli/x.y.z headers are rewritten in proxyAwareFetch.
-export const CLAUDE_CLI_VERSION = "2.1.337";
+export const CLAUDE_CLI_VERSION = "2.1.346";
 // Entrypoint the gateway presents for every Claude OAuth request (UA + billing).
 export const CLAUDE_CODE_ENTRYPOINT = "cli";
 setClaudeCliFallback(CLAUDE_CLI_VERSION);
@@ -128,5 +128,5 @@ export const OPENCODE_CONSOLE_OAUTH = {
   refreshUrl: "https://opencode.ai/console/auth/device/token",
   refresh: { encoding: "json" },
   refreshLeadMs: 5 * 60 * 1000,
-  userAgent: "opencode/1.18.31"
+  userAgent: "opencode/2.5.1"
 };
