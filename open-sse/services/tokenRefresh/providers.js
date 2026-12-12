@@ -294,6 +294,25 @@ export async function refreshCodexToken(refreshToken, log) {
 
       const tokens = await response.json();
 
+      // Keep chatgptPlanType / chatgptAccountId fresh when a user upgrades or downgrades plans.
+      let providerSpecificData;
+      for (const jwt of [tokens.access_token, tokens.id_token]) {
+        if (typeof jwt !== "string" || jwt.split(".").length < 2) continue;
+        try {
+          const payload = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString("utf8"));
+          const auth = payload?.["https://api.openai.com/auth"] || {};
+          const planType = auth.chatgpt_plan_type || payload?.plan_type;
+          const accountId = auth.chatgpt_account_id;
+          if (planType || accountId) {
+            providerSpecificData = {
+              ...(providerSpecificData || {}),
+              ...(accountId ? { chatgptAccountId: accountId } : {}),
+              ...(planType ? { chatgptPlanType: planType } : {}),
+            };
+          }
+        } catch { /* non-JWT or malformed payload */ }
+      }
+
       log?.info?.("TOKEN_REFRESH", "Successfully refreshed Codex token", {
         hasNewAccessToken: !!tokens.access_token,
         hasNewRefreshToken: !!tokens.refresh_token,
@@ -306,6 +325,7 @@ export async function refreshCodexToken(refreshToken, log) {
         refreshToken: tokens.refresh_token || refreshToken,
         idToken: tokens.id_token,
         expiresIn: tokens.expires_in,
+        ...(providerSpecificData ? { providerSpecificData } : {}),
       };
     } catch (error) {
       log?.error?.("TOKEN_REFRESH", `Network error refreshing Codex token: ${error.message}`);
