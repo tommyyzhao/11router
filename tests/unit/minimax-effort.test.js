@@ -28,8 +28,10 @@ describe("minimax M3.1 Flash reasoning level", () => {
   it("offers low..max and no off switch", () => {
     expect(getThinkingLevels("minimax", "MiniMax-M3.1-Flash")).toEqual(["low", "medium", "high", "xhigh", "max"]);
   });
-  it("Claude endpoint keeps the adaptive switch", () => {
-    expect(apply("claude", "MiniMax-M3.1-Flash(low)", { messages: [] }, "minimax").thinking).toEqual({ type: "adaptive" });
+  it("Claude endpoint does not leak reasoning_effort", () => {
+    const out = apply("claude", "MiniMax-M3.1-Flash(low)", { messages: [] }, "minimax");
+    expect(out.reasoning_effort).toBeUndefined();
+    expect(out.thinking).toBeUndefined();
   });
 });
 
@@ -45,7 +47,9 @@ describe("minimax M4", () => {
       const off = apply("openai", "MiniMax-M4", { reasoning_effort: "none" }, p);
       expect(off.reasoning_effort).not.toBe("none");
       expect(off.thinking).toBeUndefined();
-      expect(apply("claude", "MiniMax-M4", { thinking: { type: "disabled" } }, p).thinking).toEqual({ type: "adaptive" });
+      const claudeOff = apply("claude", "MiniMax-M4", { thinking: { type: "disabled" } }, p);
+      expect(claudeOff.thinking).toBeUndefined();
+      expect(claudeOff.output_config?.effort).toBe("low");
     }
   });
   it("passes max through and clamps max_tokens to 262144", () => {

@@ -1,5 +1,5 @@
 import { execFileSync, execSync } from "child_process";
-import fs from "fs";
+import { realpathSync } from "node:fs";
 import path from "path";
 
 // Extras that improve headroom compression quality. `proxy` is the base;
@@ -76,19 +76,25 @@ export function findHeadroomBinary() {
 // dashboard probes and install action operate on the same interpreter as the CLI.
 // Falls back to the first version-eligible candidate when headroom-ai is not yet
 // installed anywhere (needed for the initial install).
-// Interpreters to probe, most specific first: the python next to the headroom
-// binary (guaranteed to have headroom-ai), then full paths from EXTRA_BINS, then
-// bare names resolved via PATH.
+// Start next to the real executable (pipx exposes it through a symlink),
+// then check the launcher directory, EXTRA_BINS, and PATH.
 function pythonCandidates() {
   const list = [];
   const bin = findHeadroomBinary();
   if (bin) {
     // Follow symlinks (uv/pipx link ~/.local/bin/headroom into the tool venv's bin).
-    let real = bin;
-    try { real = fs.realpathSync(bin); } catch { /* keep unresolved path */ }
-    const dir = path.dirname(real);
+    const launcherDir = path.dirname(bin);
+    const dirs = [launcherDir];
+    try {
+      const executableDir = path.dirname(realpathSync(bin));
+      if (executableDir !== launcherDir) dirs.unshift(executableDir);
+    } catch {
+      // The launcher directory and PATH can still be searched.
+    }
     const names = IS_WIN ? ["python.exe", "python3.exe"] : ["python3", "python3.13", "python"];
-    for (const n of names) list.push(path.join(dir, n));
+    for (const dir of dirs) {
+      for (const name of names) list.push(path.join(dir, name));
+    }
   }
   for (const dir of EXTRA_BINS) {
     if (!dir) continue;
@@ -102,9 +108,10 @@ export function findPython310() {
   let fallback = null;
   for (const candidate of pythonCandidates()) {
     try {
-      const ver = execSync(`${candidate} --version`, {
+      const ver = execFileSync(candidate, ["--version"], {
         stdio: ["ignore", "pipe", "ignore"],
         windowsHide: true,
+        timeout: HEADROOM_PIP_TIMEOUT_MS,
         env: { ...process.env, PATH: EXTENDED_PATH },
       }).toString().trim();
       const match = ver.match(/(\d+)\.(\d+)/);

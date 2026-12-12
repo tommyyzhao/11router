@@ -14,6 +14,8 @@ import { dbg } from "../utils/debugLog.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
 import { stripCodexUnsupportedPatterns } from "../utils/codexToolSchema.js";
 import { CODEX_CONTENT_POLICY_PREFIX } from "../config/errorConfig.js";
+import { readResponsesJsonChunk, ResponsesJsonIdleTimeoutError } from "../utils/responsesJsonIdleTimeout.js";
+import { errorResponse } from "../utils/error.js";
 
 // Match only error payloads, never assistant text. Capacity rotates accounts immediately.
 const CODEX_SSE_RETRY_PATTERNS = ["overloaded", "server", "unavailable"];
@@ -79,8 +81,7 @@ function stripStoredItemReferences(body, preserveLitePrefix = false) {
 function normalizeCodexTools(body) {
   if (!Array.isArray(body.tools)) return;
   const validNames = new Set();
-  // Codex's schema validator has no Unicode property escapes; a `pattern`
-  // carrying `\p{...}` 400s the whole request on every account (#3922).
+  // Unsupported schema constraints cause a 400 on every Codex account (#3922, #6040).
   const patternStats = { removed: 0 };
   body.tools = body.tools.filter((tool) => {
     if (!tool || typeof tool !== "object" || Array.isArray(tool)) return false;
@@ -121,7 +122,7 @@ function normalizeCodexTools(body) {
     return true;
   });
   if (patternStats.removed > 0) {
-    dbg("CODEX", `stripped ${patternStats.removed} unsupported tool schema pattern(s)`);
+    dbg("CODEX", `stripped ${patternStats.removed} unsupported tool schema constraint(s)`);
   }
   // Drop tool_choice if it references an unknown function name
   if (body.tool_choice && typeof body.tool_choice === "object" && !Array.isArray(body.tool_choice)) {
@@ -304,11 +305,26 @@ export class CodexExecutor extends BaseExecutor {
     // Reuses 503 retry config — same semantic: upstream temporarily unavailable
     const retryConfig = { ...DEFAULT_RETRY_CONFIG, ...this.config.retry };
     const { attempts, delayMs } = resolveRetryEntry(retryConfig[503]);
+    // The handshake is always held so an in-stream overload is seen before the stream commits.
+    // With several accounts it fails over at once. With one eligible account (often the last one
+    // left after the others failed over on the same overload) it is retried on that account below:
+    // forwarding it in-stream reached clients as an empty 200.
+    const accountCount = args.credentials?.availableAccountCount;
+    const multiAccount = accountCount != null && Number(accountCount) > 1;
     let attempt = 0;
     while (true) {
       args.signal.throwIfAborted();
       const result = await wait(super.execute(args));
-      const peek = await this._peekSseTransientError(result.response, args.signal, wait);
+      const peek = await this._peekSseTransientError(
+        result.response,
+        args.signal,
+        wait,
+        args.clientRequestedStreaming === false,
+      );
+      if (peek.timeoutError) {
+        result.response = errorResponse(HTTP_STATUS.GATEWAY_TIMEOUT, peek.timeoutError.message);
+        return result;
+      }
       if (!peek.matched) {
         // Replace body with re-assembled stream (prefix bytes already read + rest)
         if (peek.replacementBody) {
@@ -318,6 +334,11 @@ export class CodexExecutor extends BaseExecutor {
             headers: result.response.headers,
           });
         }
+        return result;
+      }
+      if (peek.retry && multiAccount) {
+        args.log?.warn?.("RETRY", `CODEX | SSE startup overload "${peek.message}" → account failover`);
+        result.response = codexSseErrorResponse(peek.status, peek.message);
         return result;
       }
       if (peek.accountFallback || !peek.retry) {
@@ -343,8 +364,9 @@ export class CodexExecutor extends BaseExecutor {
   }
 
   // Peek complete SSE events in wire order; stop once output makes replay unsafe.
+  // Returns { timeoutError } if a buffered JSON request stalls before output.
   // Caller must use replacementBody when no error matched (original body has been read).
-  async _peekSseTransientError(response, signal = null, wait = promise => promise) {
+  async _peekSseTransientError(response, signal = null, wait = promise => promise, buffersJson = false) {
     if (!response || !response.ok || !response.body) return { matched: null, message: null, accountFallback: false, replacementBody: null };
     // Compact Responses calls return JSON, not SSE.
     if (response.headers.get("content-type")?.includes("application/json")) return { matched: null };
@@ -387,7 +409,7 @@ export class CodexExecutor extends BaseExecutor {
     try {
       while (bytesRead < CODEX_SSE_PEEK_BYTES && !failure && !outputStarted && !completed) {
         signal?.throwIfAborted();
-        const { done, value } = await wait(reader.read());
+        const { done, value } = await wait(buffersJson ? readResponsesJsonChunk(reader) : reader.read());
         if (done) {
           ended = true;
           buffer += decoder.decode();
@@ -412,6 +434,10 @@ export class CodexExecutor extends BaseExecutor {
         reader.cancel(e).catch(() => {});
         reader.releaseLock();
         throw e;
+      }
+      if (e instanceof ResponsesJsonIdleTimeoutError) {
+        reader.releaseLock();
+        return { timeoutError: e };
       }
       dbg("CODEX", `peek read error: ${e.message}`);
       failure = { matched: "stream_read_error", status: HTTP_STATUS.BAD_GATEWAY, message: "Codex SSE stream failed before output or completion" };
@@ -440,7 +466,7 @@ export class CodexExecutor extends BaseExecutor {
         } catch (e) { controller.error(e); }
       },
       cancel(reason) {
-        try { upstreamReader?.cancel(reason); } catch { /* noop */ }
+        return upstreamReader?.cancel(reason);
       },
     });
     return { matched: null, message: null, accountFallback: false, replacementBody };

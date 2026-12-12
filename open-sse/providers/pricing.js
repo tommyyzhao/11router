@@ -270,6 +270,10 @@ export const MODEL_PRICING = {
  * Only include entries where price DIFFERS from MODEL_PRICING.
  * Keyed by provider alias (cc, cx, gc, gh, ...) or provider id (openai, anthropic, ...).
  */
+const minimaxApiPricing = {
+  "MiniMax-M4": { input: 0.80, output: 3.10, cached: 0.05, reasoning: 3.10 },
+};
+
 export const PROVIDER_PRICING = {
   // Missing exact Go rates from official docs/models.dev (2026-10-16).
   // Flat short-context estimates; existing public-API family decisions remain intact.
@@ -291,6 +295,8 @@ export const PROVIDER_PRICING = {
   cerebras: {
     "gpt-oss-120b": { input: 0.35, output: 0.75, reasoning: 0.75 },
   },
+  minimax: minimaxApiPricing,
+  "minimax-cn": minimaxApiPricing,
   // GitHub Copilot (gh) — explicit override, matches canonical gpt-5.3-codex rate
   gh: {
     "gpt-5.3-codex": { input: 1.75, output: 14.00, cached: 0.175, reasoning: 14.00, cache_creation: 1.75 },

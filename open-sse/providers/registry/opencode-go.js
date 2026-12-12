@@ -1,3 +1,5 @@
+import { OPENCODE_CONSOLE_OAUTH } from "../shared.js";
+
 export default {
   id: "opencode-go",
   priority: 210,
@@ -11,11 +13,14 @@ export default {
     textIcon: "OC",
     website: "https://opencode.ai/auth",
     notice: {
-      text: "OpenCode Go: $10/month; Go Plus: $40/month. Gemini Contributor prompts/completions may train Google models (not ZDR).",
+      text: "OpenCode Go: $10/month; Go Plus: $40/month. Sign in with your OpenCode Console account or paste an API key. Gemini Contributor prompts/completions may train Google models (not ZDR).",
       apiKeyUrl: "https://opencode.ai/auth",
     },
   },
   category: "apikey",
+  authModes: ["oauth", "apikey"],
+  hasOAuth: true,
+  oauth: OPENCODE_CONSOLE_OAUTH,
   transport: {
     baseUrl: "https://opencode.ai/inference/go/openai/v1/chat/completions",
     headers: {},

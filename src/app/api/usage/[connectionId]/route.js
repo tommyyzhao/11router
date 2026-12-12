@@ -10,6 +10,7 @@ import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { USAGE_APIKEY_PROVIDERS } from "@/shared/constants/providers";
 import { isLeaseConnection } from "open-sse/services/minimaxCodeLease.js";
 import { enrichUsageWithLocalSpend } from "@/lib/localSpendUsage";
+import { releaseRateLimitFromUsage } from "@/sse/services/auth.js";
 
 // Detect auth-expired messages returned by usage providers instead of throwing
 const AUTH_EXPIRED_PATTERNS = ["expired", "authentication", "unauthorized", "401", "re-authorize"];
@@ -184,9 +185,14 @@ export async function GET(request, { params }) {
       }
     }
 
+    // A 429-limited account needs a fresh read (not the cached one) to prove its quota is back.
+    const isRateLimited = Number(connection.errorCode) === 429;
+    const readOptions = { force: force || isRateLimited };
+    const readStartedAt = Date.now();
+
     // Fetch usage from provider API
     const usageOptions = {
-      force,
+      ...readOptions,
       onSubscriptionUsage: connection.provider === "muse"
         ? (snapshot) => updateMuseSubscriptionUsage(connection.id, snapshot, connection.apiKey || connection.accessToken)
         : null,
@@ -208,6 +214,14 @@ export async function GET(request, { params }) {
     // Local-spend providers (mistral: no upstream quota HTTP) get rolling
     // 7d/30d rows merged in from usageHistory — fail-open, no-op for others.
     usage = await enrichUsageWithLocalSpend(usage, connection);
+
+    if (isRateLimited) {
+      try {
+        await releaseRateLimitFromUsage(connection.id, usage, readStartedAt);
+      } catch (error) {
+        console.warn(`[Usage] ${connection.provider}: failed to release 429 lock: ${error.message}`);
+      }
+    }
     return Response.json(usage);
   } catch (error) {
     const provider = connection?.provider ?? "unknown";
