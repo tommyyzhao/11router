@@ -893,6 +893,23 @@ export function parseQuotaData(provider, data) {
         }
         break;
 
+      case "google-ai-plan":
+        // Upstream % rows (getUsagePerUserQuota) plus local-spend count rows
+        // (unlimited) when Google answers `{}` for the account.
+        if (data.quotas) {
+          Object.entries(data.quotas).forEach(([name, quota]) => {
+            normalizedQuotas.push({
+              name: quota.name || name,
+              used: quota.used || 0,
+              total: quota.total || 0,
+              resetAt: quota.resetAt || null,
+              remainingPercentage: quota.remainingPercentage,
+              unlimited: quota.unlimited,
+            });
+          });
+        }
+        break;
+
       default:
         // Generic fallback for unknown providers
         if (data.quotas) {

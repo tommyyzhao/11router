@@ -10,7 +10,7 @@ import { getLocalSpendForConnection } from "@/lib/db/repos/usageRepo.js";
  * (The old "meta" lane is superseded: muse serves real subscription usage
  * HTTP on dev-v2, so it no longer needs a local-spend fallback.)
  */
-export const LOCAL_SPEND_QUOTA_PROVIDERS = new Set(["mistral"]);
+export const LOCAL_SPEND_QUOTA_PROVIDERS = new Set(["mistral", "google-ai-plan"]);
 
 function spendQuotaRow(used) {
   const safeUsed = Math.max(0, Number(used) || 0);
