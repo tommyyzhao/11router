@@ -99,10 +99,16 @@ function providedPercentage(provided, remaining, total) {
   return total > 0 ? Math.max(0, Math.min(100, (remaining / total) * 100)) : 0;
 }
 
-function addMiniMaxQuota(quotas, key, model, getTotal, countSnake, countCamel, percentSnake, percentCamel, resetArgs, countMeansRemaining) {
+// Window status 3 with zero counts = bucket not in the plan (e.g. Video on a text-only
+// Token Plan): MiniMax still reports remaining_percent 100, which renders as fake headroom.
+// Seen 2026-12-14: 1 = active, 2 = exhausted, 3 = not included (all video jobs refused).
+const MINIMAX_STATUS_NOT_INCLUDED = 3;
+
+function addMiniMaxQuota(quotas, key, model, getTotal, countSnake, countCamel, percentSnake, percentCamel, resetArgs, countMeansRemaining, statusKeys) {
   const total = getTotal(model);
   const providedPercent = getMiniMaxProvidedPercent(model, percentSnake, percentCamel);
   if (total <= 0 && providedPercent === null) return;
+  if (total <= 0 && Number(getMiniMaxField(model, ...statusKeys)) === MINIMAX_STATUS_NOT_INCLUDED) return;
 
   const count = Math.max(0, Number(getMiniMaxField(model, countSnake, countCamel)) || 0);
   let effectiveTotal = total;
@@ -202,7 +208,8 @@ export async function getMiniMaxUsage(apiKey, provider, proxyOptions = null) {
           "current_interval_remaining_percent",
           "currentIntervalRemainingPercent",
           [capturedAtMs, "remains_time", "remainsTime", "end_time", "endTime"],
-          countMeansRemaining
+          countMeansRemaining,
+          ["current_interval_status", "currentIntervalStatus"]
         );
 
         addMiniMaxQuota(
@@ -215,7 +222,8 @@ export async function getMiniMaxUsage(apiKey, provider, proxyOptions = null) {
           "current_weekly_remaining_percent",
           "currentWeeklyRemainingPercent",
           [capturedAtMs, "weekly_remains_time", "weeklyRemainsTime", "weekly_end_time", "weeklyEndTime"],
-          countMeansRemaining
+          countMeansRemaining,
+          ["current_weekly_status", "currentWeeklyStatus"]
         );
       }
 

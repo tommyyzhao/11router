@@ -22,6 +22,23 @@ describe("MiniMax usage", () => {
     vi.clearAllMocks();
   });
 
+  it("drops windows MiniMax reports as not included (status 3, zero counts)", async () => {
+    // Live 2026-12-14 shape: video on a text-only Token Plan ships 100% but refuses every job.
+    proxyAwareFetch.mockResolvedValueOnce(
+      usageResponse([
+        { model_name: "general", current_interval_total_count: 0, current_weekly_total_count: 0,
+          current_interval_status: 2, current_interval_remaining_percent: 0,
+          current_weekly_status: 1, current_weekly_remaining_percent: 45 },
+        { model_name: "video", current_interval_total_count: 0, current_weekly_total_count: 0,
+          current_interval_status: 3, current_interval_remaining_percent: 100,
+          current_weekly_status: 3, current_weekly_remaining_percent: 100 },
+      ])
+    );
+    const usage = await getUsageForProvider({ provider: "minimax", apiKey: "test-key" });
+    expect(Object.keys(usage.quotas).sort()).toEqual(["M-series (5h)", "M-series (7d)"]);
+    expect(usage.quotas["M-series (7d)"].remainingPercentage).toBe(45);
+  });
+
   it("parses token-plan TTS quota counts as used counts", async () => {
     proxyAwareFetch.mockResolvedValueOnce(
       usageResponse([
