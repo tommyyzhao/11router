@@ -49,3 +49,12 @@ describe("muse-ember-1.0", () => {
     });
   });
 });
+
+describe("muse-ember-1.1", () => {
+  it("is listed with Ember caps, minimal..max levels and flat 1.1 pricing", () => {
+    expect(muse.models.find((m) => m.id === "muse-ember-1.1")).toMatchObject({ targetFormat: "openai-responses" });
+    expect(getCapabilitiesForModel("muse", "muse-ember-1.1")).toMatchObject({ reasoning: true, contextWindow: 1048576, maxOutput: 524288 });
+    expect(getThinkingLevels("muse", "muse-ember-1.1")).toContain("max");
+    expect(getPricingForModel("muse", "muse-ember-1.1")).toMatchObject({ input: 0.07, output: 0.35, cached: 0.002 });
+  });
+});

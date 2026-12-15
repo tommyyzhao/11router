@@ -213,6 +213,7 @@ export const MODEL_CAPABILITIES = {
   "kimi-k2.7-code-highspeed": { vision: true, videoInput: true, reasoning: true, thinkingFormat: "kimi", thinkingCanDisable: false, contextWindow: 262144, maxOutput: 65536 },
   // Muse Ember — multimodal (text/image/audio/video/PDF), 1M context, 512K output.
   // Reasoning effort runs minimal..max (default max); xhigh and max verified live 2026-11-09.
+  "muse-ember-1.1": { vision: true, videoInput: true, audioInput: true, pdf: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 524288 },
   "muse-ember-1.0": { vision: true, videoInput: true, audioInput: true, pdf: true, reasoning: true, thinkingFormat: "openai", thinkingCanDisable: false, contextWindow: 1048576, maxOutput: 524288 },
   // Muse Wonder — frontier multimodal reasoning (text/image/video/PDF/audio in),
   // 1M context, 128K output (models.dev meta/muse-wonder-1.0). Effort minimal..max
