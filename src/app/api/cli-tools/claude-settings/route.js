@@ -10,10 +10,37 @@ import { DEFAULT_PLUGINS } from "@/shared/constants/coworkPlugins";
 import { UPDATER_CONFIG } from "@/shared/constants/config";
 import { getSettings, updateSettings } from "@/lib/localDb";
 import { ensureWebMcpToken } from "@/lib/mcp/webMcpToken";
+import { claudeCompactConfig, isValidClaudeCompactModel, readCompactHeaders } from "@/shared/constants/cliTools";
 
 const execAsync = promisify(exec);
 const WEB_MCP_NAME = "9router-web";
 const WEB_MCP_TOKEN_HEADER = "x-9r-mcp-token";
+
+function setCompactModel(settings, model) {
+  const env = settings.env;
+  if (model) {
+    const { env: compactEnv, ...preferences } = claudeCompactConfig(model, settings);
+    Object.assign(env, compactEnv);
+    Object.assign(settings, preferences);
+    return;
+  }
+
+  const { model: current, other } = readCompactHeaders(env);
+  const previous = settings._9routerCompactRestore;
+  if (!current && !previous) return;
+  if (other) env.ANTHROPIC_CUSTOM_HEADERS = other;
+  else delete env.ANTHROPIC_CUSTOM_HEADERS;
+  if (!previous) return;
+  if (env.CLAUDE_CODE_GATEWAY_HINT_HEADERS === "1") {
+    if (typeof previous.hints === "string") env.CLAUDE_CODE_GATEWAY_HINT_HEADERS = previous.hints;
+    else delete env.CLAUDE_CODE_GATEWAY_HINT_HEADERS;
+  }
+  if (settings.precomputeCompactionEnabled === false) {
+    if (typeof previous.precompute === "boolean") settings.precomputeCompactionEnabled = previous.precompute;
+    else delete settings.precomputeCompactionEnabled;
+  }
+  delete settings._9routerCompactRestore;
+}
 
 const EXA_PLUGIN = DEFAULT_PLUGINS.find((p) => p.name === "exa");
 const buildExaMcpEntry = () => ({
@@ -197,8 +224,9 @@ export async function GET() {
 
     return NextResponse.json({
       installed: true,
-      settings: settings,
-      has9Router: has9Router,
+      settings,
+      compactModel: readCompactHeaders(settings?.env).model,
+      has9Router,
       webMcpEnabled: !!claudeJson?.mcpServers?.[WEB_MCP_NAME],
       exaMcpEnabled: !!claudeJson?.mcpServers?.exa,
       settingsPath: getClaudeSettingsPath(),
@@ -211,10 +239,13 @@ export async function GET() {
 
 export async function POST(request) {
   try {
-    const { env, webMcpEnabled, exaMcpEnabled, autoCompactWindow } = await request.json();
+    const { env, webMcpEnabled, exaMcpEnabled, autoCompactWindow, compactModel } = await request.json();
 
-    if (!env || typeof env !== "object") {
+    if (!env || typeof env !== "object" || Array.isArray(env)) {
       return NextResponse.json({ error: "Invalid env object" }, { status: 400 });
+    }
+    if (compactModel !== undefined && compactModel !== "" && !isValidClaudeCompactModel(compactModel)) {
+      return NextResponse.json({ error: "Invalid compact model" }, { status: 400 });
     }
 
     const settingsPath = getClaudeSettingsPath();
@@ -255,6 +286,7 @@ export async function POST(request) {
       delete newSettings.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
     }
 
+    if (compactModel !== undefined) setCompactModel(newSettings, compactModel.trim());
     await fs.writeFile(settingsPath, JSON.stringify(newSettings, null, 2), { mode: 0o600 });
     await fs.chmod(settingsPath, 0o600);
 
@@ -316,6 +348,7 @@ export async function DELETE() {
     }
 
     if (currentSettings.env) {
+      setCompactModel(currentSettings, "");
       RESET_ENV_KEYS.forEach((key) => {
         delete currentSettings.env[key];
       });
