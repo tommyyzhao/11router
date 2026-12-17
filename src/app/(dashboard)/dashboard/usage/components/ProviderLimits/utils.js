@@ -900,6 +900,7 @@ export function parseQuotaData(provider, data) {
           Object.entries(data.quotas).forEach(([name, quota]) => {
             normalizedQuotas.push({
               name: quota.name || name,
+              localUsage: quota.unlimited === true,
               used: quota.used || 0,
               total: quota.total || 0,
               resetAt: quota.resetAt || null,
@@ -966,4 +967,15 @@ export function parseQuotaData(provider, data) {
   }
 
   return normalizedQuotas;
+}
+
+export function googlePlanSummary(rows, reportedAt) {
+  const resets = new Set(rows.filter(row => !row.localUsage && row.resetAt)
+    .map(row => Date.parse(row.resetAt)).filter(time => time > Date.now()));
+  const format = time => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const reset = resets.size === 1 ? `Resets ${format([...resets][0])}`
+    : resets.size ? "See model reset times below" : "Reset date unavailable";
+  const status = reportedAt && Number.isFinite(Date.parse(reportedAt))
+    ? `Google reported the limit reached on ${format(reportedAt)}. ` : "";
+  return `${status}Shared monthly allowance · ${reset}`;
 }

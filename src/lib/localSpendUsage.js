@@ -61,6 +61,12 @@ export async function enrichUsageWithLocalSpend(usage, connection) {
     return usage;
   }
 
+  if (connection.provider === "google-ai-plan" && !Object.keys(usage?.quotas || {}).length &&
+      /reached your monthly Google AI Ultra (?:plan )?allowance/i.test(connection.lastError || "") &&
+      Number.isFinite(Date.parse(connection.lastErrorAt))) {
+    usage = { ...usage, monthlyLimitReportedAt: connection.lastErrorAt };
+  }
+
   try {
     const spend = await getLocalSpendForConnection(connection.id);
     const localQuotas = buildLocalSpendQuotas(spend);

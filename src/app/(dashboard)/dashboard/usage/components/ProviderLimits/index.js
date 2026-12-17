@@ -9,6 +9,7 @@ import Tooltip from "@/shared/components/Tooltip";
 import { useDialogBehavior } from "@/shared/components/Modal";
 import {
   parseQuotaData,
+  googlePlanSummary,
   filterQuotasByVisibility,
   getHiddenQuotaRows,
   getQuotaVisibilityKey,
@@ -1363,6 +1364,11 @@ export default function ProviderLimits() {
               </div>
 
               <div className="px-2 py-1.5">
+                {conn.provider === "google-ai-plan" && quota && !isLoading && !error && (
+                  <p className="px-1 py-2 text-xs leading-relaxed text-text-secondary">
+                    {googlePlanSummary(rawQuotas, quota.raw?.monthlyLimitReportedAt)}
+                  </p>
+                )}
                 {isLoading ? (
                   <div className="text-center py-5 text-text-muted">
                     <span className="material-symbols-outlined text-[28px] animate-spin">
