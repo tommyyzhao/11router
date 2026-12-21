@@ -256,7 +256,7 @@ function hasForeignServerToolUseId(block) {
 // 3. bare content-block objects (content: {block} instead of [{block}]) → wrapped first
 // 4. role "system" messages (mid-conversation-system beta) → only top-level system is allowed
 // 5. server_tool_use blocks carrying a foreign (non-srvtoolu_) id → rejected outright
-const MID_CONVERSATION_SYSTEM_MODEL = /^claude-(opus|fable|sonnet-5-5|haiku-5-5)/;
+const MID_CONVERSATION_SYSTEM_MODEL = /^claude-(opus|fable|sonnet-5-[56]|haiku-5-5)/;
 
 // Newer Claude models accept role:"system" turns behind the
 // mid-conversation-system beta. Keeping them preserves operator-level
@@ -578,9 +578,11 @@ export function prepareClaudeRequest(body, provider = null, apiKey = null, conne
   const modelCaps = getCapabilitiesForModel(provider, body.model);
   if (modelCaps.thinkingOffType && body.thinking?.type === "disabled") {
     body.thinking = { type: modelCaps.thinkingOffType };
-    // between_tools only accepts effort up to high.
     const effort = body.output_config?.effort;
-    if (effort === "xhigh" || effort === "max") body.output_config.effort = "high";
+    // Always-on models: closest thing to "off" is low effort.
+    if (modelCaps.thinkingOffType === "adaptive") body.output_config = { ...body.output_config, effort: "low" };
+    // between_tools only accepts effort up to high.
+    else if (effort === "xhigh" || effort === "max") body.output_config.effort = "high";
   }
   if (modelCaps.forcedToolChoice === false && (body.tool_choice?.type === "any" || body.tool_choice?.type === "tool")) {
     const { disable_parallel_tool_use } = body.tool_choice;
