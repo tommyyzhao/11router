@@ -3,7 +3,7 @@ import { HTTP_STATUS } from "../config/runtimeConfig.js";
 import { refreshWithRetry } from "../services/tokenRefresh.js";
 import { getExecutor } from "../executors/index.js";
 import { getImageAdapter } from "./imageProviders/index.js";
-import { urlToBase64 } from "./imageProviders/_base.js";
+import { readImageUsage, urlToBase64 } from "./imageProviders/_base.js";
 
 function serializeRequestBody(requestBody) {
   if (typeof FormData !== "undefined" && requestBody instanceof FormData) return requestBody;
@@ -52,14 +52,29 @@ export async function handleImageGenerationCore({
     );
   }
 
+  async function reportSuccess(tokens) {
+    if (tokens) await onUsage?.(tokens);
+    await onRequestSuccess?.(tokens);
+  }
+
+  async function normalizeResult(raw) {
+    const normalized = adapter.normalize(raw, body.prompt);
+    const result = normalized.created && Array.isArray(normalized.data) ? normalized : raw;
+    // Some adapters return a prompt-only placeholder when no image was generated.
+    const hasImage = Array.isArray(result?.data) && result.data.some((item) => item?.b64_json || item?.url);
+    if (hasImage && !raw.error && !raw.response?.error) {
+      const usage = readImageUsage(raw.usageMetadata ?? raw.response?.usageMetadata ?? raw.usage);
+      await reportSuccess(usage?.tokens);
+    }
+    return result;
+  }
+
   // Executor-delegating adapters: skip manual URL/headers/body, use the proven executor flow
   if (adapter.useExecutor && adapter.executeViaExecutor) {
     try {
       log?.debug?.("IMAGE", `${provider.toUpperCase()} | ${model} | prompt="${body.prompt.slice(0, 50)}..." (executor)`);
       const responseBody = await adapter.executeViaExecutor(model, body, credentials, log);
-      if (onRequestSuccess) await onRequestSuccess();
-      const normalized = adapter.normalize(responseBody, body.prompt);
-      const finalBody = (normalized.created && Array.isArray(normalized.data)) ? normalized : responseBody;
+      const finalBody = await normalizeResult(responseBody);
 
       if (binaryOutput) {
         const first = finalBody.data?.[0];
@@ -197,14 +212,13 @@ export async function handleImageGenerationCore({
         headers,
         log,
         streamToClient,
-        onRequestSuccess,
-        onUsage,
+        onRequestSuccess: reportSuccess,
         url,
         requestBody,
         model,
         body,
       });
-      // Codex streaming case: returns an SSE Response directly
+      // The stream reports success only after receiving a final image.
       if (parsed?.sseResponse) {
         return { success: true, response: parsed.sseResponse };
       }
@@ -219,25 +233,18 @@ export async function handleImageGenerationCore({
     return createErrorResult(status, parseError.message || `Invalid response from ${provider}`, parseError.resetsAtMs, null, meta);
   }
 
-  // Normalize → OpenAI-compatible shape (may throw structured refusal error)
-  let normalized;
+  let finalBody;
   try {
-    normalized = adapter.normalize(parsed, body.prompt);
+    finalBody = await normalizeResult(parsed);
   } catch (normError) {
-    if (normError?.type === "content_policy_violation" && onRequestSuccess) {
-      await onRequestSuccess();
-    }
+    // A policy refusal still means the account answered.
+    if (normError.type === "content_policy_violation") await reportSuccess();
     const status = normError.status || HTTP_STATUS.BAD_GATEWAY;
     const meta = (normError.type || normError.code || normError.refusalReason)
       ? { type: normError.type, code: normError.code, refusal_reason: normError.refusalReason }
       : null;
     return createErrorResult(status, normError.message || `Failed to normalize response from ${provider}`, normError.resetsAtMs, null, meta);
   }
-
-  if (onRequestSuccess) await onRequestSuccess();
-
-  // Already in OpenAI shape? skip re-normalize
-  const finalBody = (normalized.created && Array.isArray(normalized.data)) ? normalized : parsed;
 
   // Binary output: decode first b64_json (or fetch url) into raw bytes
   if (binaryOutput) {

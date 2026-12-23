@@ -90,6 +90,9 @@ export default {
     // ── Core public API catalog ──
     { id: "mistral-large-latest", name: "Mistral Large 3", contextLength: 256000 },
     { id: "codestral-latest", name: "Codestral", contextLength: 256000 },
+    { id: "mistral-5-nano", name: "Mistral 5 Nano (Preview)" },
+    { id: "mistral-5-flash", name: "Mistral 5 Flash (Preview)" },
+    { id: "zai-glm-5-4", name: "GLM 5.4" },
     { id: "mistral-embed", name: "Mistral Embed", kind: "embedding" },
   ],
   serviceKinds: ["llm", "imageToText", "embedding"],

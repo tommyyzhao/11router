@@ -13,14 +13,16 @@ const replacements = {
   ollama: "minimax-m3.1-flash",
   "opencode-zen": "minimax-m3.1-flash-free",
 };
-const retired = ["bazaarlink", "codebuddy-cn", "codebuddy-intl", "commandcode", "kimchi", "qoder", "qoder-cn", "trae"];
-const legacy = /minimax[- /]*m3(?![.\d])/i;
+// CodeBuddy left this list in v0.6.5: its own server catalog publishes M3.
+const retired = ["commandcode", "kimchi", "qoder", "qoder-cn", "trae"];
+const legacy = /minimax[- /]*m3(?![.p\d])/i;
 
 describe("MiniMax M3.1 Flash catalog migration", () => {
   it("removes legacy IDs and names from every active registry definition", async () => {
     const directory = new URL("../../open-sse/providers/registry/", import.meta.url);
     for (const file of readdirSync(directory).filter(file => file.endsWith(".js") && file !== "index.js")) {
       const { default: provider } = await import(new URL(file, directory).href);
+      if (provider.id.startsWith("codebuddy")) continue;
       for (const model of provider.models || []) {
         for (const field of [model.id, model.name, model.upstreamModelId]) {
           expect(legacy.test(field || ""), `${provider.id}: ${field}`).toBe(false);

@@ -1,6 +1,6 @@
 ---
 name: 9router-web-search
-description: Web and X search via 9Router /v1/search using Tavily / Exa / Parallel / Brave / Serper / SearXNG / Google PSE / Linkup / SearchAPI / You.com / Perplexity / Xquik. Use when the user wants to search the web, find articles, or search public X posts.
+description: Web and X search via 9Router /v1/search using Tavily / Exa / Parallel / Brave / Serper / SearXNG / Google PSE / Linkup / SearchAPI / You.com / Perplexity / Jina / Xquik. Use when the user wants to search the web, find articles, or search public X posts.
 ---
 
 # 9Router — Web Search
@@ -108,6 +108,7 @@ All accept `query` + `max_results`. Optional fields vary:
 | `searchapi` | country, language, pagination | — |
 | `youcom` | country, language, time_range, domain_filter, full_page | — |
 | `searxng` | language, time_range | Self-hosted, **noAuth** |
+| `jina-reader` | country, language, domain_filter (include only), news | Needs a Jina key; each search spends Jina tokens (see Jina's pricing) |
 | `xquik` | X/Twitter search operators, language, cursor pagination | `queryType: Latest/Top`, `cursor` (options) |
 
 Parallel supports only web search (not news), accepts 1–20 results. Queries over 200 characters become an objective plus a shortened search query; queries over 5000 are rejected. Language and offset are ignored. Fast/turbo cost $0.001/request; basic/advanced $0.005/request, plus $0.001 per result above 10.

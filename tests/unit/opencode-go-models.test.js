@@ -29,11 +29,12 @@ describe("OpenCode Go model catalog", () => {
     const ids = (PROVIDER_MODELS["opencode-go"] || []).map((m) => m.id);
     expect(ids).toEqual([
       "deepseek-v4.1-flash", "deepseek-v4-pro", "glm-5.3", "glm-5.3-flash",
+      "glm-5.4", "minimax-m4", "deepseek-v4.1-flash-fast", "glm-5.3-fast", "kimi-k3.1-pro-fast",
       "kimi-k2.7-code", "kimi-k3", "kimi-k3.1-pro", "longcat-2.5",
       "mimo-v2.6-flash", "mimo-v2.6-pro", "minimax-m3", "minimax-m3.1-flash",
       "step-5", "beam-contributor", "iceman-contributor-free",
       "hy4-flash", "qwen3.8-max", "qwen3.8-flash", "qwen3.7-plus", "qwen4-max",
-      "hy3", "hy4-preview", "hy4", "grok-4.7", "gpt-5.6-luna", "gpt-6-luna",
+      "hy3", "hy4-preview", "hy4", "grok-4.7", "gpt-5.6-luna", "gpt-6-luna", "muse-ember-1.1",
       "muse-spark-1.2-contributor", "muse-spark-1.3-contributor",
       "claude-haiku-5-5", "gemini-4-argon", "jev-1.14",
     ]);

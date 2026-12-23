@@ -26,6 +26,9 @@ describe("mistral registry — Vibe CLI 3.1 lineup", () => {
       "mistral-medium-latest",
       "mistral-large-latest",
       "codestral-latest",
+      "mistral-5-nano",
+      "mistral-5-flash",
+      "zai-glm-5-4",
     ]);
     expect(mistral.models.some((m) => m.id === "mistral-embed" && m.kind === "embedding")).toBe(true);
     // Retired/unused ids stay out of the registry.

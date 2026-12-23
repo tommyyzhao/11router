@@ -1,4 +1,5 @@
 import { OPENCODE_CONSOLE_OAUTH } from "../shared.js";
+import { isDeepSeekModel } from "../models/helpers.js";
 
 export default {
   id: "opencode-go",
@@ -34,7 +35,7 @@ export default {
     { format: "openai", baseUrl: "https://opencode.ai/inference/go/openai/v1/chat/completions", auth: { combined: true, header: "Authorization", scheme: "bearer" } },
     // /messages uses adaptive thinking and output_config.effort for DeepSeek.
     // Its reasoning_effort extension requires a native Anthropic target.
-    { format: "claude", baseUrl: "https://opencode.ai/inference/go/anthropic/v1/messages", auth: { combined: true, header: "x-api-key", scheme: "raw", anthropicVersion: true }, thinkingFormat: "claude-adaptive" },
+    { format: "claude", baseUrl: "https://opencode.ai/inference/go/anthropic/v1/messages", auth: { combined: true, header: "x-api-key", scheme: "raw", anthropicVersion: true }, thinkingFormat: "claude-adaptive", thinkingReplay: { textOnly: isDeepSeekModel } },
     // /responses rejects the Chat-shaped thinking fields (reasoning_effort, thinking:{type}) with
     // 503 "Endpoint is unavailable" (probed live on deepseek-v4.1-flash); it accepts the nested
     // reasoning:{effort,summary} for every model it serves (deepseek-v4*, gpt-*-luna, grok-4.*).
@@ -52,6 +53,11 @@ export default {
     { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", supportedFormats: ["openai", "claude", "openai-responses"] },
     { id: "glm-5.3", name: "GLM-5.3", supportedFormats: ["openai"] },
     { id: "glm-5.3-flash", name: "GLM-5.3-Flash (Vision)", supportedFormats: ["openai"] },
+    { id: "glm-5.4", name: "GLM 5.4", supportedFormats: ["openai"] },
+    { id: "minimax-m4", name: "MiniMax M4", supportedFormats: ["openai", "claude"] },
+    { id: "deepseek-v4.1-flash-fast", name: "DeepSeek V4.1 Flash Fast", supportedFormats: ["openai"] },
+    { id: "glm-5.3-fast", name: "GLM 5.3 Fast", supportedFormats: ["openai"] },
+    { id: "kimi-k3.1-pro-fast", name: "Kimi K3.1 Pro Fast", supportedFormats: ["openai"] },
     { id: "kimi-k2.7-code", name: "Kimi K2.7 Code", supportedFormats: ["openai"] },
     { id: "kimi-k3", name: "Kimi K3", supportedFormats: ["openai"] },
     { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro", supportedFormats: ["openai"] },
@@ -76,6 +82,7 @@ export default {
     { id: "grok-4.7", name: "Grok 4.7", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "gpt-5.6-luna", name: "GPT 5.6 Luna", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "gpt-6-luna", name: "GPT 6 Luna", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
+    { id: "muse-ember-1.1", name: "Muse Ember 1.1", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "muse-spark-1.2-contributor", name: "Muse Spark 1.2 Contributor", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     { id: "muse-spark-1.3-contributor", name: "Muse Spark 1.3 Contributor", targetFormat: "openai-responses", supportedFormats: ["openai-responses"] },
     // /messages-only and Gemini-native ids; targetFormat lets OpenAI-wire clients

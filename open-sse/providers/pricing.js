@@ -106,8 +106,6 @@ export const MODEL_PRICING = {
   "gpt-5.6-sol":                  { input: 4.00,  output: 20.00, cached: 0.40,  reasoning: 20.00,  cache_creation: 5.00  },
   // OpenAI Standard short-context pricing (developers.openai.com/api/docs/pricing).
   // Long-context pricing is higher, but this table currently stores one rate per model.
-  "gpt-6.3-astra":                { input: 8.00,  output: 40.00, cached: 0.40,  reasoning: 40.00,  cache_creation: 10.00 },
-  "gpt-6.2-astra":                { input: 8.00,  output: 40.00, cached: 0.40,  reasoning: 40.00,  cache_creation: 10.00 },
   "gpt-6-astra":                  { input: 10.00, output: 50.00, cached: 1.00,  reasoning: 50.00,  cache_creation: 12.50 },
   "gpt-6.1-sol":                  { input: 2.00,  output: 10.00, cached: 0.10,  reasoning: 10.00,  cache_creation: 2.50  },
   "gpt-6.1-terra":                { input: 1.00,  output: 5.00,  cached: 0.05,  reasoning: 5.00,   cache_creation: 1.25  },
@@ -181,7 +179,9 @@ export const MODEL_PRICING = {
   "deepseek-v4-flash":            { input: 0.14,  output: 0.28,  cached: 0.0028, reasoning: 0.28,   cache_creation: 0.14  },
   "deepseek-v4.1-flash":          { input: 0.14,  output: 0.28,  cached: 0.0028, reasoning: 0.28,   cache_creation: 0.14  },
   "deepseek-flash":               { input: 0.14,  output: 0.28,  cached: 0.0028, reasoning: 0.28,   cache_creation: 0.14  },
-  "deepseek-v4-pro":              { input: 0.435, output: 0.87,  cached: 0.003625, reasoning: 0.87,  cache_creation: 0.435 },
+  // DeepSeek V4 Pro — Off-peak: $0.66 in / $1.98 out / $0.022 cached
+  // (Peak 01:00-04:00 & 06:00-10:00 UTC Mon-Fri: $1.32 in / $3.96 out / $0.044 cached)
+  "deepseek-v4-pro":              { input: 0.66,  output: 1.98,  cached: 0.022,  reasoning: 1.98,  cache_creation: 0.66  },
 
   // === GLM ===
   // https://docs.z.ai/guides/overview/pricing — public API, cache storage currently free.
@@ -209,7 +209,6 @@ export const MODEL_PRICING = {
   "grok-code-fast-1":             { input: 0.50,  output: 2.00,  cached: 0.25,  reasoning: 3.00,   cache_creation: 0.50  },
   // xAI docs.x.ai pricing, prompts under 200K tokens.
   "grok-4.6":                     { input: 2.00,  output: 6.00,  cached: 0.50,  reasoning: 6.00,   cache_creation: 2.00  },
-  "grok-4.7":                     { input: 2.00,  output: 6.00,  cached: 0.50,  reasoning: 6.00,   cache_creation: 2.00  },
 
   // https://x.ai/news/grok-4-7 — fast variant doubles all token rates.
   "grok-4.7-build-fast":          { input: 4.00, output: 12.00, cached: 1.00, reasoning: 12.00 },
@@ -270,6 +269,27 @@ export const MODEL_PRICING = {
   "auto":                         { input: 2.00,  output: 8.00,  cached: 1.00,  reasoning: 12.00,  cache_creation: 2.00  },
 
   // === Misc ===
+  "mistral-5-nano": { input: 0.105, output: 0.3, cached: 0.0125, reasoning: 0.3 },
+  "mistral-5-flash": { input: 0.21, output: 0.6, cached: 0.025, reasoning: 0.6 },
+  "zai-glm-5-4": { input: 1.4, output: 4.4, cached: 0.18, reasoning: 4.4 },
+  "mai-code-2": { input: 1, output: 5, cached: 0.05, reasoning: 5 },
+  "mai-code-2-flash": { input: 0.1, output: 0.5, cached: 0.01, reasoning: 0.5 },
+  "grok-4.7": { input: 2, output: 6, cached: 0.5, reasoning: 6, long_context: { threshold: 200000, input: 4, output: 12, cached: 1, reasoning: 12 } },
+  "step-5": { input: 1, output: 2.7, cached: 0.1, reasoning: 2.7 },
+  "glm-5.4": { input: 1.4, output: 4.4, cached: 0.26, reasoning: 4.4 },
+  "minimax-m4": { input: 0.8, output: 3.1, cached: 0.05, reasoning: 3.1 },
+  "glm-5.3-fast": { input: 2.8, output: 8.8, cached: 0.52, reasoning: 8.8 },
+  "kimi-k3.1-pro-fast": { input: 4, output: 20, cached: 0.4, reasoning: 20, cache_creation: 4 },
+  "amazon-ergo-1.0": { input: 1.1, output: 3.3, cached: 0.033, reasoning: 3.3, cache_creation: 1.375 },
+  "ergo": { input: 1.1, output: 3.3, cached: 0.033, reasoning: 3.3 },
+  "deepseek-v4.1-flash:1214": { input: 0.15, output: 0.6, cached: 0.003, reasoning: 0.6 },
+  "minimax-m3.1-flash": { input: 0.15, output: 0.6, cached: 0.015, reasoning: 0.6 },
+  "inkling-2-small": { input: 0.3, output: 1, cached: 0.03, reasoning: 1 },
+  "morph-ergo": { input: 1, output: 3, cached: 0.03, reasoning: 3 },
+  "morph-dsv41flash-1214": { input: 0.12, output: 0.8, cached: 0.008, reasoning: 0.8 },
+  "morph-kimik31": { input: 2.5, output: 14, cached: 0.29, reasoning: 14 },
+  "morph-qwen4-35b-a3b": { input: 0.06, output: 0.36, cached: 0.003, reasoning: 0.36 },
+
   "oswe-vscode-prime":            { input: 1.00,  output: 4.00,  cached: 0.50,  reasoning: 6.00,   cache_creation: 1.00  },
   "gpt-oss-120b-medium":          { input: 0.50,  output: 2.00,  cached: 0.25,  reasoning: 3.00,   cache_creation: 0.50  },
   "vision-model":                 { input: 1.50,  output: 6.00,  cached: 0.75,  reasoning: 9.00,   cache_creation: 1.50  },
@@ -281,6 +301,15 @@ export const MODEL_PRICING = {
  * Only include entries where price DIFFERS from MODEL_PRICING.
  * Keyed by provider alias (cc, cx, gc, gh, ...) or provider id (openai, anthropic, ...).
  */
+const gpt61TerraPricing = { ...MODEL_PRICING["gpt-6.1-terra"], long_context: { threshold: 272000, input: 2, output: 7.5, cached: 0.1, reasoning: 7.5, cache_creation: 2.5 } };
+const minimaxCodePricing = {
+  "MiniMax-M4": ZERO_PRICING,
+  "MiniMax-M3.1-Flash": ZERO_PRICING,
+};
+const aliCodePricing = {
+  "qwen3.7-plus": ZERO_PRICING,
+  "qwen3.6-plus": ZERO_PRICING,
+};
 const minimaxApiPricing = {
   "MiniMax-M4": { input: 0.80, output: 3.10, cached: 0.05, reasoning: 3.10 },
 };
@@ -288,6 +317,27 @@ const minimaxApiPricing = {
 export const PROVIDER_PRICING = {
   // Missing exact Go rates from official docs/models.dev (2026-10-16).
   // Flat short-context estimates; existing public-API family decisions remain intact.
+  gemini: {
+    "gemini-4-carbon": { input: 4.00, output: 20.00, cached: 0.20, reasoning: 20.00, cache_creation: 4.00 },
+    "gemini-4-neon": { input: 3.00, output: 15.00, cached: 0.15, reasoning: 15.00, cache_creation: 3.00 },
+  },
+  "minimax": {
+    ...minimaxApiPricing,
+    "MiniMax-M4-Highspeed": { input: 1.6, output: 6.2, cached: 0.1, reasoning: 6.2 },
+    "DeepSeek-Flash": { input: 0.15, output: 0.6, cached: 0.003, reasoning: 0.6 },
+  },
+  "minimax-cn": {
+    ...minimaxApiPricing,
+    "MiniMax-M4-Highspeed": { input: 1.4981, output: 5.9925, cached: 0.0899, reasoning: 5.9925 },
+    "DeepSeek-Flash": { input: 0.1498, output: 0.5993, cached: 0.003, reasoning: 0.5993 },
+  },
+  "minimax-code": minimaxCodePricing,
+  "minimax-code-global": minimaxCodePricing,
+  "openai": {
+    "gpt-6.1-sol": MODEL_PRICING["gpt-6.2-sol"],
+    "gpt-6.1-terra": gpt61TerraPricing,
+    "gpt-6-luna": { ...MODEL_PRICING["gpt-6-luna"], long_context: { threshold: 272000, input: 0.2, output: 0.75, cached: 0.02, reasoning: 0.75, cache_creation: 0.25 } },
+  },
   "opencode-go": {
     // Catalog refresh 2026-11-20. Entries here differ from MODEL_PRICING or
     // are free on this gateway but lack a "-free" id suffix.
@@ -301,15 +351,106 @@ export const PROVIDER_PRICING = {
     "iceman-contributor-free": ZERO_PRICING,
     "hy4-flash-free": ZERO_PRICING,
     "beam-free": ZERO_PRICING,
+    "qwen4-max": { input: 1.5, output: 4.5, cached: 0.075, reasoning: 4.5, cache_creation: 1.875 },
+    "deepseek-v4.1-flash-fast": { input: 0.3, output: 1.2, cached: 0.006, reasoning: 1.2 },
   },
-  // https://inference-docs.cerebras.ai/models/openai-oss.md — hosted public API, not OpenAI's open weights.
-  cerebras: {
+  "opencode-zen": {
+    "deepseek-v4.1-flash-fast": { input: 0.6, output: 2.4, cached: 0.012, reasoning: 2.4 },
+  },
+  "nvidia": {
+    "qwen/qwen4-35b-a3b": ZERO_PRICING,
+    "stepfun-ai/step-5-preview": ZERO_PRICING,
+    "thinkingmachines/inkling-2-mini": ZERO_PRICING,
+    "thinkingmachines/inkling-2-small": ZERO_PRICING,
+    "nvidia/nemotron-3.5-super-vl-120b-a12b": ZERO_PRICING,
+    "moonshotai/kimi-k3.1-pro": ZERO_PRICING,
+  },
+  "cloudflare-ai": {
+    "@cf/thinkingmachines/inkling-2-small": { input: 0.3, output: 1, cached: 0.1, reasoning: 1 },
+    "@cf/deepseek-ai/deepseek-v4.1-flash-1214": { input: 0.3, output: 1.2, cached: 0.006, reasoning: 1.2 },
+  },
+  "alicode": aliCodePricing,
+  "alicode-intl": aliCodePricing,
+  "alims-intl": {
+    "qwen4-max": { input: 1.413, output: 4.24, cached: 0.071, reasoning: 4.24, cache_creation: 1.767 },
+    "glm-5.4": { input: 1.4, output: 4.4, cached: 0.28, reasoning: 4.4 },
+    "kimi-k3.1-pro": { input: 1.837, output: 9.611, cached: 0.184, reasoning: 9.611 },
+    "deepseek-v4.1-flash-1214": { input: 0.3, output: 1.2, cached: 0.006, reasoning: 1.2 },
+  },
+  "volcengine-ark": {
+    "doubao-seed-2.1-pro": ZERO_PRICING,
+    "doubao-seed-2.1-lite": ZERO_PRICING,
+    "glm-5.4": ZERO_PRICING,
+    "deepseek-v4.1-flash-1214": ZERO_PRICING,
+    "kimi-k3.1-pro": ZERO_PRICING,
+  },
+  "cerebras": {
     "gpt-oss-120b": { input: 0.35, output: 0.75, reasoning: 0.75 },
+    "inkling-2-small": { input: 0.19, output: 1.5, cached: 0.19, reasoning: 1.5 },
+    "qwen-3.8-27b": { input: 0.99, output: 1.49, cached: 0.99, reasoning: 1.49 },
   },
-  minimax: minimaxApiPricing,
-  "minimax-cn": minimaxApiPricing,
+  "groq": {
+    "qwen/qwen3.8-27b": { input: 0.8, output: 4, reasoning: 4 },
+  },
+  "sambanova": {
+    "MiniMax-M3.1-Flash": { input: 0.3, output: 1.2, cached: 0.03, reasoning: 1.2 },
+    "GLM-5.3": { input: 2.8, output: 8.8, cached: 0.14, reasoning: 8.8 },
+  },
+  "fireworks": {
+    "accounts/fireworks/models/deepseek-v4p1-flash-1214": { input: 0.15, output: 0.6, cached: 0.003, reasoning: 0.6 },
+    "accounts/fireworks/models/kimi-k3p1-pro": { input: 2, output: 10, cached: 0.2, reasoning: 10 },
+    "accounts/fireworks/models/minimax-m3p1-flash": { input: 0.15, output: 0.6, cached: 0.015, reasoning: 0.6 },
+  },
+  "together": {
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214": { input: 0.24, output: 0.96, cached: 0.0048, reasoning: 0.96 },
+    "stepfun-ai/Step-5": { input: 1, output: 2.7, cached: 0.1, reasoning: 2.7 },
+    "thinkingmachines/Inkling-2-Small": { input: 0.3, output: 1, cached: 0.03, reasoning: 1 },
+    "moonshotai/Kimi-K3.1-Pro": { input: 2, output: 10, cached: 0.2, reasoning: 10 },
+    "MiniMaxAI/MiniMax-M3.1-Flash": { input: 0.15, output: 0.6, cached: 0.015, reasoning: 0.6 },
+  },
+  "synthetic": {
+    "hf:Amazon-FMR/Ergo": { input: 1, output: 3, cached: 0.03, reasoning: 3 },
+    "hf:deepseek-ai/DeepSeek-V4.1-Flash-1214": { input: 0.6, output: 1.2, cached: 0.03, reasoning: 1.2 },
+    "hf:moonshotai/Kimi-K3.1-Pro": { input: 2, output: 10, cached: 0.2, reasoning: 10 },
+  },
+  "featherless": {
+    "Amazon-FMR/Ergo": { input: 1, output: 3, reasoning: 3 },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214": { input: 0.1, output: 0.6, reasoning: 0.6 },
+    "moonshotai/Kimi-K3.1-Pro": { input: 2, output: 10, reasoning: 10 },
+    "Qwen/Qwen4-35B-A3B": { input: 0.06, output: 0.36, reasoning: 0.36 },
+  },
+  "deeprelay": {
+    "glm-5.4": { input: 1.22, output: 3.83, cached: 0.2262, reasoning: 3.83 },
+    // Peak rate estimate for time-dependent billing.
+    "deepseek-v4.1-flash-1214": { input: 0.12, output: 0.48, cached: 0.0024, reasoning: 0.48 },
+  },
+  "runcrate": {
+    "deepseek-ai/DeepSeek-V4.1-Flash-1214": { input: 0.1029, output: 0.3087, cached: 0.003087, reasoning: 0.3087, cache_creation: 0.1029 },
+    "Qwen/Qwen3.8-27B": { input: 0.1575, output: 1.96875, cached: 0.039375, reasoning: 1.96875, cache_creation: 0.1575 },
+    "MiniMaxAI/minimax-m3-1-flash": { input: 0.1575, output: 0.63, cached: 0.01575, reasoning: 0.63, cache_creation: 0.1575 },
+  },
+  "bazaarlink": {
+    "deepseek-v4.1-flash-1214": { input: 0.05, output: 0.15, cached: 0.00375, reasoning: 0.15 },
+    "qwen4-35b-a3b": { input: 0.06, output: 0.36, cached: 0.003, reasoning: 0.36 },
+    "qwen4-max": { input: 1.413, output: 4.24, cached: 0.071, reasoning: 4.24, cache_creation: 1.767 },
+    "gpt-6.3-astra": { input: 8, output: 40, cached: 0.4, reasoning: 40, cache_creation: 10 },
+  },
+  "llm7": {
+    "ergo": { input: 0.3, output: 0.9, cached: 0.04, reasoning: 0.9 },
+    "glm-5.4": { input: 0.35, output: 1.2, cached: 0.3, reasoning: 1.2 },
+    "gpt-6.3-astra": { input: 1.6, output: 5, cached: 0.2, reasoning: 5, cache_creation: 1 },
+    "kimi-k3.1-pro": { input: 0.8, output: 4, cached: 0.2, reasoning: 4 },
+    "minimax-m3.1-flash": { input: 0.07, output: 0.25, cached: 0.03, reasoning: 0.25 },
+  },
+  "kilo-gateway": {
+    "prime-intellect/intellect-4:free": ZERO_PRICING,
+    "recursive/flint-v1.1:free": ZERO_PRICING,
+    "nvidia/nemotron-3.5-super-vl:free": ZERO_PRICING,
+    "nvidia/nemotron-3.5-lightning:free": ZERO_PRICING,
+  },
   // GitHub Copilot (gh) — explicit override, matches canonical gpt-5.3-codex rate
   gh: {
+    "gpt-6.1-terra": gpt61TerraPricing,
     "gpt-5.3-codex": { input: 1.75, output: 14.00, cached: 0.175, reasoning: 14.00, cache_creation: 1.75 },
   },
   // TokenRouter — exact rates from https://api.tokenrouter.com/api/pricing ($1/1M tokens).
@@ -431,6 +572,14 @@ export const PROVIDER_PRICING = {
   },
 };
 
+PROVIDER_PRICING.github = PROVIDER_PRICING.gh;
+PROVIDER_PRICING.mm = PROVIDER_PRICING["minimax-code"];
+PROVIDER_PRICING.mmg = PROVIDER_PRICING["minimax-code-global"];
+PROVIDER_PRICING.ocz = PROVIDER_PRICING["opencode-zen"];
+PROVIDER_PRICING.kgw = PROVIDER_PRICING["kilo-gateway"];
+PROVIDER_PRICING.bzl = PROVIDER_PRICING.bazaarlink;
+PROVIDER_PRICING.samba = PROVIDER_PRICING.sambanova;
+
 /**
  * Pattern-based pricing fallback — matched when no exact model entry found.
  * Patterns use simple glob: "*" matches any substring.
@@ -459,6 +608,7 @@ export const PATTERN_PRICING = [
   { pattern: "gemini-*-flash-lite", pricing: { input: 0.15, output: 1.25, cached: 0.015, reasoning: 1.875, cache_creation: 0.15 } },
   { pattern: "gemini-*-flash",  pricing: { input: 0.30,  output: 2.50,  cached: 0.03,  reasoning: 3.75,   cache_creation: 0.30  } },
   { pattern: "gemini-*-pro",    pricing: { input: 2.00,  output: 12.00, cached: 0.25,  reasoning: 18.00,  cache_creation: 2.00  } },
+  { pattern: "gemini-helium*", pricing: { input: 1.50, output: 7.50, cached: 0.075, reasoning: 7.50, cache_creation: 1.50 } },
   // Gemini 4 Hydrogen: flat $1.50 / $7.50 across the 1M window. Implicit caching only (95% off
   // input → $0.075); there are no explicit cache writes, so cache_creation bills as plain input.
   { pattern: "gemini-4-hydrogen*", pricing: { input: 1.50, output: 7.50, cached: 0.075, reasoning: 7.50, cache_creation: 1.50 } },
@@ -515,12 +665,21 @@ export const PATTERN_PRICING = [
   { pattern: "grok-*",          pricing: { input: 0.50,  output: 2.00,  cached: 0.25,  reasoning: 3.00,   cache_creation: 0.50  } },
 ];
 
+const patternRegexCache = new Map();
+
 /**
  * Match a model ID against a glob pattern (* = wildcard). Case-insensitive:
  * registry ids mix casing (e.g. "MiniMax-M2.5" vs "minimax-m2.5").
  */
 export function matchPattern(pattern, model) {
-  const regex = new RegExp("^" + pattern.split("*").map(s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$", "i");
+  let regex = patternRegexCache.get(pattern);
+  if (!regex) {
+    regex = new RegExp(
+      "^" + pattern.split("*").map(s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$",
+      "i"
+    );
+    patternRegexCache.set(pattern, regex);
+  }
   return regex.test(model);
 }
 
