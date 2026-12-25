@@ -5,7 +5,10 @@ import { GET as stats } from "@/app/api/usage/stats/route";
 
 vi.mock("@/lib/usageDb", () => import("@/lib/db/repos/usageRepo.js"));
 vi.mock("@/lib/db/driver.js", () => ({
-  getAdapter: () => ({ all: (sql, params = []) => db.prepare(sql).all(...params) }),
+  getAdapter: () => ({
+    all: (sql, params = []) => db.prepare(sql).all(...params),
+    get: (sql, params = []) => db.prepare(sql).get(...params),
+  }),
 }));
 vi.mock("@/lib/db/repos/apiKeysRepo.js", () => ({
   getApiKeys: () => db.prepare("SELECT * FROM apiKeys").all(),
@@ -21,6 +24,8 @@ db.exec(`
   CREATE TABLE usageHistory(id INTEGER PRIMARY KEY, apiKey TEXT, timestamp TEXT, model TEXT,
     provider TEXT, connectionId TEXT, endpoint TEXT, promptTokens INTEGER, completionTokens INTEGER,
     cost REAL, tokens TEXT, status TEXT);
+  CREATE TABLE usageDaily(dateKey TEXT PRIMARY KEY, data TEXT);
+  CREATE TABLE _meta(key TEXT PRIMARY KEY, value TEXT);
 `);
 const now = new Date().toISOString();
 const insert = db.prepare(`INSERT INTO usageHistory VALUES
@@ -30,6 +35,10 @@ insert.run("secret-key-one", now, "second");
 insert.run("secret-key-one", "2000-01-01T00:00:00.000Z", "old");
 insert.run("secret-key-two", now, "other");
 insert.run(null, now, "local");
+// getKeyUsage totals come from the daily aggregates saveRequestUsage keeps.
+db.exec(`INSERT INTO usageDaily SELECT date(timestamp, 'localtime'), json_object('byApiKey', json_group_object(id,
+  json_object('apiKey', apiKey, 'requests', 1, 'promptTokens', promptTokens,
+    'completionTokens', completionTokens, 'cost', cost))) FROM usageHistory GROUP BY 1`);
 
 const request = (query) => new Request("http://localhost/?" + query);
 

@@ -26,7 +26,7 @@ curl -b cookies.txt "$base/api/usage/keys?period=7d"
 }
 ```
 
-Each row combines all models and providers for one configured key, including disabled keys. Keys without requests in the period have zero totals and a null `lastUsed`. Cost is estimated in USD. The timestamp is the latest recorded request in the period. Reports use retained request history, so deleted keys, keyless traffic and daily aggregates without matching history are excluded.
+Each row combines all models and providers for one configured key, including disabled keys. Keys without requests in the period have zero totals and a null `lastUsed`. Cost is estimated in USD. The timestamp is the latest recorded request in the period. Deleted keys and keyless traffic are excluded. Calendar periods and `all` without `keyId` read the daily totals; `24h`, `keyId` requests, and the days up to a `db.json` import read retained request history. Changing the server time zone can move requests near the first midnight into or out of a calendar period.
 
 ## Inspect one key
 
