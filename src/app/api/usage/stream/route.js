@@ -1,12 +1,17 @@
-import { statsEmitter, getActiveRequests, getActiveProviders } from "@/lib/db/index.js";
+import { getUsageStats, statsEmitter, getActiveRequests, getActiveProviders } from "@/lib/db/index.js";
+import { parseUsageQuery } from "../usageQuery";
 import { SSE_HEADERS } from "open-sse/utils/sseConstants.js";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request) {
+  // Opt-in compatibility snapshot: ?period=<period> adds one getUsageStats()
+  // result to the first frame only. Later frames stay live-only.
+  const totals = request?.url && new URL(request.url).searchParams.has("period") ? parseUsageQuery(request) : null;
+  if (totals?.error) return Response.json({ error: totals.error }, { status: 400 });
   const signal = request?.signal;
   const encoder = new TextEncoder();
-  const state = { closed: false, keepalive: null, onAbort: null, send: null, sendActivity: null, lastFrame: null };
+  const state = { closed: false, keepalive: null, onAbort: null, send: null, sendActivity: null, lastFrame: null, totals };
   const cleanup = () => {
     if (state.closed) return;
     state.closed = true;
@@ -51,7 +56,14 @@ export async function GET(request) {
       state.send = async () => {
         if (state.closed) return;
         try {
-          const frame = `data: ${JSON.stringify(await getActiveRequests())}\n\n`;
+          const live = await getActiveRequests();
+          let payload = live;
+          if (state.totals) {
+            const { period, keyId } = state.totals;
+            state.totals = null;
+            payload = { ...(await getUsageStats(period, keyId)), ...live };
+          }
+          const frame = `data: ${JSON.stringify(payload)}\n\n`;
           // One finished request fires both "pending" and "update".
           if (state.closed || frame === state.lastFrame) return;
           state.lastFrame = frame;

@@ -37,10 +37,10 @@ const save = (i, extra = {}) => db.saveRequestUsage({
   endpoint: "/v1/chat/completions", tokens: { prompt_tokens: 10 + i, completion_tokens: 5 }, ...extra,
 });
 
-async function connect() {
+async function connect(query = "") {
   const controller = new AbortController();
   open.push(controller);
-  const response = await GET(new Request("http://localhost/api/usage/stream", { signal: controller.signal }));
+  const response = await GET(new Request("http://localhost/api/usage/stream" + query, { signal: controller.signal }));
   const frames = [];
   const reader = response.body.getReader();
   const done = (async () => {
@@ -98,6 +98,21 @@ it("gives every tab the recent requests when all reconnect at once", async () =>
   await save(1);
   const clients = await Promise.all(Array.from({ length: 5 }, connect));
   for (const client of clients) expect(client.data()[0].recentRequests.map((r) => r.model)).toEqual(["m1"]);
+});
+
+it("adds totals only to the first frame when period is requested", async () => {
+  for (let i = 0; i < 3; i++) await save(i);
+  const dailyBefore = queries.filter((q) => q.sql.includes("usageDaily")).length;
+  const client = await connect("?period=all");
+  expect(client.data()[0]).toMatchObject({ totalRequests: 3, totalPromptTokens: 33 });
+  expect(client.data()[0].byModel).toBeTruthy();
+
+  await save(3);
+  db.statsEmitter.emit("update");
+  await vi.waitFor(() => expect(client.data().at(-1).recentRequests[0].model).toBe("m3"));
+  expect(client.data().at(-1).totalRequests).toBeUndefined();
+  expect(queries.filter((q) => q.sql.includes("usageDaily")).length).toBe(dailyBefore + 1);
+  expect((await GET(new Request("http://localhost/api/usage/stream?period=nope"))).status).toBe(400);
 });
 
 it("removes its listeners when the client disconnects", async () => {
