@@ -6,6 +6,7 @@ import { checkFallbackError, formatRetryAfter } from "./accountFallback.js";
 import { parseModel } from "./model.js";
 import { classifyClaudeError } from "../utils/claudeCloaking.js";
 import { unavailableResponse } from "../utils/error.js";
+import { SSE_HEADERS } from "../utils/sseConstants.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { CAPABILITY_TIER, createCapabilityRanker } from "./capacityAdapter.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
@@ -517,7 +518,7 @@ export async function handleComboChat({
           log.warn("COMBO", `empty-peek error on ${modelStr}, returning empty SSE: ${peekErr?.message || peekErr}`);
           return new Response("data: [DONE]\n\n", {
             status: 200,
-            headers: { "Content-Type": "text/event-stream" },
+            headers: { ...SSE_HEADERS },
           });
         }
 

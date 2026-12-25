@@ -1,4 +1,5 @@
 import { statsEmitter, getActiveRequests, getActiveProviders } from "@/lib/db/index.js";
+import { SSE_HEADERS } from "open-sse/utils/sseConstants.js";
 
 export const dynamic = "force-dynamic";
 
@@ -79,11 +80,5 @@ export async function GET(request) {
     cancel: cleanup,
   });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-    },
-  });
+  return new Response(stream, { headers: { ...SSE_HEADERS } });
 }
