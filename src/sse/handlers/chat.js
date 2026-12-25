@@ -26,11 +26,16 @@ import {
   createCapabilityRanker, CAPABILITY_TIER,
 } from "open-sse/services/capacityAdapter.js";
 import { handleBypassRequest } from "open-sse/utils/bypassHandler.js";
-import { HTTP_STATUS, MAX_REQUEST_BODY_BYTES, MAX_REQUEST_MESSAGES } from "open-sse/config/runtimeConfig.js";
+import { HTTP_STATUS, FAILOVER_STATUSES, MAX_QUICK_FAILOVERS, MAX_REQUEST_BODY_BYTES, MAX_REQUEST_MESSAGES } from "open-sse/config/runtimeConfig.js";
 import { coolPool } from "@/lib/network/connectionProxy";
 
 // Cooldown for a no-auth proxy exit whose 429 carried no usable retry-after.
 const NOAUTH_POOL_DEFAULT_COOLDOWN_SEC = 60;
+
+// Requests in a row an account failed quickly while another one answered, per account+model.
+// One is not enough to lock it: with random 5xx across a provider that would lock every account.
+const quickFailStrikes = new Map();
+const QUICK_FAILS_TO_LOCK = 3;
 import { detectFormatByEndpoint } from "open-sse/translator/formats.js";
 import { resolveSessionIdentity } from "open-sse/utils/sessionManager.js";
 import * as log from "../utils/logger.js";
@@ -299,12 +304,30 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
   let lastError = null;
   let lastStatus = null;
   let lastHeaders = null;
+  // Accounts that failed without waiting out their retries. They can only be locked once another
+  // account answers; if none does, the provider itself is failing, so start over on the first
+  // account with the full retries (rideOutOn) and nothing locked.
+  const quickFailed = new Map();
+  let rideOutOn = null;
+  const rideOut = () => {
+    rideOutOn = quickFailed.keys().next().value;
+    for (const id of quickFailed.keys()) excludeConnectionIds.delete(id);
+    quickFailed.clear();
+  };
 
   while (true) {
-    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, { requestedModel: requestedModel || model });
+    if (quickFailed.size >= MAX_QUICK_FAILOVERS) rideOut();
+    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, {
+      requestedModel: requestedModel || model,
+      preferredConnectionId: rideOutOn,
+    });
 
     // All accounts unavailable
     if (!credentials || credentials.allRateLimited) {
+      if (quickFailed.size) {
+        rideOut();
+        continue;
+      }
       if (credentials?.allRateLimited) {
         const errorMsg = lastError || credentials.lastError || "Unavailable";
         const status = HTTP_STATUS.SERVICE_UNAVAILABLE;
@@ -321,6 +344,10 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
 
     // Account selection shown in the unified "▶" line (acc:...)
     const refreshedCredentials = await checkAndRefreshToken(provider, credentials);
+    const failover = !rideOutOn && (credentials.availableAccountCount > 1 || quickFailed.size)
+      ? { quickRetries: excludeConnectionIds.size ? 0 : 1, freshSocket: FAILOVER_STATUSES.has(lastStatus) }
+      : null;
+    refreshedCredentials.failover = failover;
 
     // Ensure real project ID is available for providers that need it (P0 fix: cold miss)
     if ((provider === "antigravity" || provider === "gemini-cli") && !refreshedCredentials.projectId) {
@@ -340,7 +367,7 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
     const result = await handleChatCore({
       body: { ...body, model: `${provider}/${model}` },
       modelInfo: { provider, model },
-      accountChanged: excludeConnectionIds.size > 0,
+      accountChanged: excludeConnectionIds.size > 0 || (rideOutOn !== null && credentials.connectionId !== rideOutOn),
       credentials: refreshedCredentials,
       log,
       clientRawRequest,
@@ -390,10 +417,19 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
         await clearAccountError(credentials.connectionId, credentials, model);
         // "Consecutive" strikes: a success clears the breaker for this pair.
         clearAntigravityStrikes(credentials.connectionId, model);
+        quickFailStrikes.delete(`${credentials.connectionId}|${model}`);
       }
     });
 
-    if (result.success) return result.response;
+    if (result.success) {
+      for (const [id, failed] of quickFailed) {
+        const key = `${id}|${model}`;
+        const strikes = (quickFailStrikes.get(key) || 0) + 1;
+        quickFailStrikes.set(key, strikes);
+        if (strikes >= QUICK_FAILS_TO_LOCK) await markAccountUnavailable(id, failed.status, failed.error, provider, model);
+      }
+      return result.response;
+    }
 
     // No-auth lanes have one virtual credential, so a quota 429 is a verdict on the
     // exit IP, not the account: cool that pool for this model until upstream's
@@ -434,9 +470,12 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
       if (mmReset) resetsAtMs = mmReset;
     }
 
+    const failedQuickly = failover?.skippedWait && FAILOVER_STATUSES.has(result.status);
+    if (failedQuickly) quickFailed.set(credentials.connectionId, { status: result.status, error: result.error });
+
     // Exhausted Antigravity model is blocked only in RAM cache until upstream resetAt.
     // Do not persist a modelLock_* for this path.
-    const shouldFallback = provider === "antigravity" && quotaResetMs
+    const shouldFallback = failedQuickly || (provider === "antigravity" && quotaResetMs)
       ? true
       : (await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model, resetsAtMs)).shouldFallback;
 

@@ -1,6 +1,7 @@
 # Unreleased
 
 ## Fixes
+- **Account failover**: on a 502/503/504 or network error, try the other ready accounts at once instead of retrying the same one for 6-9 s; if they all fail, the full retries still run and no account is locked for a short provider-wide blip.
 - **Auth failover**: a 401/403 on an account with nothing to refresh (e.g. a plain API key) now fails over at once instead of sleeping 3 s in the token-refresh retry.
 - **Claude 5.6**: add `claude-opus-5-6` / `claude-sonnet-5-6` (models, pricing, capabilities); rewrite thinking-off to adaptive/low and forced tool_choice to auto, which both models reject.
 - **Mistral**: Inactive connections no longer spend live upstream usage calls from the Quota Tracker — disabled cards skip the health/plan checks, admin-console budget fetches, and the per-minute rate-limit probe, and fall back to local-spend rows from the request history.
