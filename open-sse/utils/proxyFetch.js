@@ -1,4 +1,7 @@
-import { Readable } from "stream";
+import { Readable, addAbortSignal } from "stream";
+import dns from "dns";
+import https from "https";
+import { promisify } from "util";
 import {
   MEMORY_CONFIG,
   FRESH_RETRY_KEEPALIVE_TIMEOUT_MS,
@@ -161,7 +164,14 @@ const MITM_BYPASS_HOSTS = [
   "api2.cursor.sh",
 ];
 const GOOGLE_DNS_SERVERS = ["8.8.8.8", "8.8.4.4"];
+// Per server, one try each: about 3 s in all when both stay silent.
+const GOOGLE_DNS_TIMEOUT_MS = 1000;
+// How long a host with no usable address skips Google DNS and goes straight to system DNS.
+const DNS_FAILURE_TTL_MS = 30 * 1000;
 const HTTPS_PORT = 443;
+// Idle TTL of a pooled bypass socket (same as https.globalAgent), also the limit for connect + TLS.
+const BYPASS_SOCKET_TIMEOUT_MS = 5000;
+const bypassAgent = new https.Agent({ keepAlive: true, timeout: BYPASS_SOCKET_TIMEOUT_MS });
 const HTTP_SUCCESS_MIN = 200;
 const HTTP_SUCCESS_MAX = 300;
 
@@ -189,26 +199,44 @@ function safeTargetHost(url) {
   }
 }
 
+/** True while /etc/hosts sends this host to the local MITM server. */
+async function isRedirectedToLoopback(hostname) {
+  try {
+    const { address } = await dns.promises.lookup(hostname, { family: 4 });
+    return address.startsWith("127.");
+  } catch { return false; }
+}
+
 /**
  * Resolve real IP using Google DNS (bypass system DNS)
  */
 async function resolveRealIP(hostname) {
   const cached = DNS_CACHE.get(hostname);
-  if (cached && Date.now() < cached.expiry) return cached.ip;
+  if (cached && Date.now() < cached.expiry) {
+    if (cached.ips.length > 0) return cached.ips[0];
+    // With MITM on, system DNS loops back into our own server, so keep asking Google.
+    if (!(await isRedirectedToLoopback(hostname))) return null;
+  }
 
   try {
-    const dns = await import("dns");
-    const { promisify } = await import("util");
-    const resolver = new dns.Resolver();
+    const resolver = new dns.Resolver({ timeout: GOOGLE_DNS_TIMEOUT_MS, tries: 1 });
     resolver.setServers(GOOGLE_DNS_SERVERS);
-    const resolve4 = promisify(resolver.resolve4.bind(resolver));
-    const addresses = await resolve4(hostname);
-    DNS_CACHE.set(hostname, { ip: addresses[0], expiry: Date.now() + MEMORY_CONFIG.dnsCacheTtlMs });
-    return addresses[0];
+    const ips = await promisify(resolver.resolve4.bind(resolver))(hostname);
+    DNS_CACHE.set(hostname, { ips, expiry: Date.now() + MEMORY_CONFIG.dnsCacheTtlMs });
+    return ips[0];
   } catch (error) {
     console.warn(`[ProxyFetch] DNS resolve failed for ${hostname}:`, error.message);
+    DNS_CACHE.set(hostname, { ips: [], expiry: Date.now() + DNS_FAILURE_TTL_MS });
     return null;
   }
+}
+
+/** Stop using an address that did not complete connect + TLS; the next request tries the next one. */
+function dropRealIP(hostname, ip) {
+  const cached = DNS_CACHE.get(hostname);
+  if (!cached?.ips.includes(ip)) return;
+  const ips = cached.ips.filter((other) => other !== ip);
+  DNS_CACHE.set(hostname, { ips, expiry: ips.length > 0 ? cached.expiry : Date.now() + DNS_FAILURE_TTL_MS });
 }
 
 /**
@@ -425,61 +453,76 @@ async function fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket = f
 }
 
 /**
- * Create HTTPS request with manual socket connection (bypass DNS)
+ * Create HTTPS request to the Google-resolved IP (bypass system DNS)
  */
-async function createBypassRequest(parsedUrl, realIP, options) {
-  const httpsModule = await import("https");
-  const netModule = await import("net");
-  // CJS modules expose exports via .default in ESM dynamic import context
-  const https = httpsModule.default ?? httpsModule;
-  const net = netModule.default ?? netModule;
-
+function createBypassRequest(parsedUrl, options) {
   return new Promise((resolve, reject) => {
-    const socket = new net.Socket();
+    let ip = null;
+    let connected = false;
+    const reqOptions = {
+      agent: bypassAgent,
+      host: parsedUrl.hostname,
+      port: HTTPS_PORT,
+      family: 4,
+      // Only runs for a new socket; a pooled one needs no DNS.
+      lookup: (hostname, _lookupOptions, callback) => {
+        resolveRealIP(hostname).then((realIP) => {
+          ip = realIP;
+          callback(realIP ? null : new Error(`no address for ${hostname}`), realIP, 4);
+        });
+      },
+      timeout: BYPASS_SOCKET_TIMEOUT_MS,
+      signal: options.signal,
+      // SNI + cert hostname are validated against the hostname the caller
+      // asked for, not the IP we connected to. This keeps the DNS-bypass
+      // (avoiding /etc/hosts MITM) while still rejecting on-path attackers
+      // that present a different cert. The MITM_BYPASS_HOSTS targets are
+      // all public-CA-issued (Google / GitHub / AWS / Cursor) so default
+      // verification works without any extra trust store.
+      servername: parsedUrl.hostname,
+      path: parsedUrl.pathname + parsedUrl.search,
+      method: options.method || "POST",
+      headers: {
+        ...options.headers,
+        Host: parsedUrl.hostname,
+      },
+    };
 
-    socket.connect(HTTPS_PORT, realIP, () => {
-      const reqOptions = {
-        socket,
-        // SNI + cert hostname are validated against the hostname the caller
-        // asked for, not the IP we connected to. This keeps the DNS-bypass
-        // (avoiding /etc/hosts MITM) while still rejecting on-path attackers
-        // that present a different cert. The MITM_BYPASS_HOSTS targets are
-        // all public-CA-issued (Google / GitHub / AWS / Cursor) so default
-        // verification works without any extra trust store.
-        servername: parsedUrl.hostname,
-        path: parsedUrl.pathname + parsedUrl.search,
-        method: options.method || "POST",
-        headers: {
-          ...options.headers,
-          Host: parsedUrl.hostname,
+    const req = https.request(reqOptions, (res) => {
+      // Body readers see an AbortError, as with fetch, not the ECONNRESET of the closed socket.
+      if (options.signal) addAbortSignal(options.signal, res);
+      const response = {
+        ok: res.statusCode >= HTTP_SUCCESS_MIN && res.statusCode < HTTP_SUCCESS_MAX,
+        status: res.statusCode,
+        statusText: res.statusMessage,
+        headers: new Map(Object.entries(res.headers)),
+        body: Readable.toWeb(res),
+        text: async () => {
+          const chunks = [];
+          for await (const chunk of res) chunks.push(chunk);
+          return Buffer.concat(chunks).toString();
         },
+        json: async () => JSON.parse(await response.text()),
       };
-
-      const req = https.request(reqOptions, (res) => {
-        const response = {
-          ok: res.statusCode >= HTTP_SUCCESS_MIN && res.statusCode < HTTP_SUCCESS_MAX,
-          status: res.statusCode,
-          statusText: res.statusMessage,
-          headers: new Map(Object.entries(res.headers)),
-          body: Readable.toWeb(res),
-          text: async () => {
-            const chunks = [];
-            for await (const chunk of res) chunks.push(chunk);
-            return Buffer.concat(chunks).toString();
-          },
-          json: async () => JSON.parse(await response.text()),
-        };
-        resolve(response);
-      });
-
-      req.on("error", reject);
-      if (options.body) {
-        req.write(typeof options.body === "string" ? options.body : JSON.stringify(options.body));
-      }
-      req.end();
+      resolve(response);
     });
 
-    socket.on("error", reject);
+    req.on("socket", (socket) => {
+      if (req.reusedSocket) connected = true;
+      else socket.once("secureConnect", () => { connected = true; });
+    });
+    // Only a stuck connect ends here: waiting for headers is the caller's signal to bound.
+    req.on("timeout", () => {
+      if (!connected) req.destroy(new Error(`connect to ${ip} timed out`));
+    });
+    req.on("error", (error) => {
+      if (ip && !connected && !options.signal?.aborted) dropRealIP(parsedUrl.hostname, ip);
+      reject(error);
+    });
+    if (options.body) {
+      req.write(typeof options.body === "string" ? options.body : JSON.stringify(options.body));
+    }
+    req.end();
   });
 }
 
@@ -548,10 +591,9 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
     }
     // No proxy — manually resolve real IP to bypass DNS spoof
     try {
-      const parsedUrl = new URL(targetUrl);
-      const realIP = await resolveRealIP(parsedUrl.hostname);
-      if (realIP) return await createBypassRequest(parsedUrl, realIP, options);
+      return await createBypassRequest(new URL(targetUrl), options);
     } catch (error) {
+      if (options.signal?.aborted) throw options.signal.reason;
       console.warn(`[ProxyFetch] MITM bypass failed: ${error.message}`);
     }
   }
