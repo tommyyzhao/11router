@@ -22,7 +22,11 @@ export function normalizeToolResult(text) {
 
   let out = text;
   if (out.includes("\x1b")) {
-    out = out.replace(RE_ANSI_OSC, "").replace(RE_ANSI_CSI, "");
+    // Past the last terminator no OSC can match, and each unterminated opener
+    // there would rescan to the end of the text. Skipping that tail is lossless.
+    const oscEnd = Math.max(out.lastIndexOf("\x07") + 1, out.lastIndexOf("\x1b\\") + 2);
+    out = out.slice(0, oscEnd).replace(RE_ANSI_OSC, "") + out.slice(oscEnd);
+    out = out.replace(RE_ANSI_CSI, "");
   }
   out = out.split("\n").map(normalizeLine).join("\n");
 

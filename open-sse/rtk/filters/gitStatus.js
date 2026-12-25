@@ -74,7 +74,8 @@ export function gitStatus(input) {
     }
 
     // Long form fallback ("modified:   path", "new file:   path", ...)
-    const longMatch = raw.match(/^\s*(modified|new file|deleted|renamed|both modified):\s+(.+)$/);
+    // (\S.*|.) instead of (.+): no overlap with \s+, so a failed match stays linear.
+    const longMatch = raw.match(/^\s*(modified|new file|deleted|renamed|both modified):\s+(\S.*|.)$/);
     if (longMatch) {
       const kind = longMatch[1];
       const path = longMatch[2].trim();

@@ -11,7 +11,8 @@ export function pytest(input) {
   const start = lines.findIndex((line) => RE_FAILURE_HEADER.test(line.trim()));
   if (start === -1) return text;
 
-  return lines.slice(start).join("\n").replace(/\n+$/, "");
+  // (?<!\n) keeps this linear when a long blank run is not at the end.
+  return lines.slice(start).join("\n").replace(/(?<!\n)\n+$/, "");
 }
 
 pytest.filterName = "pytest";
