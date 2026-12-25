@@ -170,6 +170,11 @@ export const DEFAULT_RETRY_CONFIG = {
   504: { attempts: 2, delayMs: 3000 }
 };
 
+// Upstream-side failures another account may not share: tried on the next account before sleeping.
+export const FAILOVER_STATUSES = new Set([502, 503, 504]);
+// Accounts tried without waiting before the failure is treated as provider-wide.
+export const MAX_QUICK_FAILOVERS = 4;
+
 // Normalize a retry entry to { attempts, delayMs }
 export function resolveRetryEntry(entry) {
   if (entry == null) return { attempts: 0, delayMs: RETRY_CONFIG.delayMs };

@@ -1,4 +1,4 @@
-import { HTTP_STATUS, RETRY_CONFIG, DEFAULT_RETRY_CONFIG, resolveRetryEntry, FETCH_CONNECT_TIMEOUT_MS } from "../config/runtimeConfig.js";
+import { HTTP_STATUS, RETRY_CONFIG, DEFAULT_RETRY_CONFIG, FAILOVER_STATUSES, resolveRetryEntry, FETCH_CONNECT_TIMEOUT_MS } from "../config/runtimeConfig.js";
 import { shouldRefreshCredentials } from "../services/oauthCredentialManager.js";
 import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { dbg } from "../utils/debugLog.js";
@@ -113,6 +113,10 @@ export class BaseExecutor {
     let lastStatus = 0;
     const retryAttemptsByUrl = {};
     const forceFreshSocketByUrl = {};
+    // Set by the account loop while another account is ready: { quickRetries, freshSocket, skippedWait }
+    const failover = credentials?.failover;
+    if (failover?.freshSocket) forceFreshSocketByUrl[0] = true;
+    let attemptStart = 0;
 
     // Merge default retry config with provider-specific config
     const retryConfig = { ...DEFAULT_RETRY_CONFIG, ...this.config.retry };
@@ -121,6 +125,18 @@ export class BaseExecutor {
     // response (optional) lets a subclass hook compute a dynamic delay (e.g. antigravity Retry-After).
     const tryRetry = async (urlIndex, statusKey, reason, response = null) => {
       const { attempts, delayMs } = resolveRetryEntry(retryConfig[statusKey]);
+      // Another account can answer now, so don't sleep on this one. Providers with their own
+      // retry hooks keep them.
+      if (failover && attempts > 0 && delayMs > 0 && FAILOVER_STATUSES.has(statusKey)
+        && !this.computeRetryDelay && !this.beforeUpstreamRetry) {
+        if (retryAttemptsByUrl[urlIndex] < failover.quickRetries && Date.now() - attemptStart < delayMs) {
+          retryAttemptsByUrl[urlIndex]++;
+          log?.debug?.("RETRY", `${reason} immediate retry`);
+          return true;
+        }
+        failover.skippedWait = true;
+        return false;
+      }
       if (attempts <= 0 || retryAttemptsByUrl[urlIndex] >= attempts) return false;
       // Hook: subclass may derive delay from the response (headers/body). null → skip retry, use fallback.
       let waitMs = delayMs;
@@ -173,7 +189,7 @@ export class BaseExecutor {
 
       try {
         const bodyStr = JSON.stringify(transformedBody);
-        const fetchT0 = Date.now();
+        const fetchT0 = attemptStart = Date.now();
         dbg("FETCH", `${this.provider.toUpperCase()} → ${url} | body=${bodyStr.length}B | connectTimeout=${timeoutMs}ms`);
         const effectiveProxyOptions = forceFreshSocketByUrl[urlIndex]
           ? { ...(proxyOptions || {}), forceFreshSocket: true }
