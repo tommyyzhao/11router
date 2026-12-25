@@ -187,7 +187,10 @@ async function parseStream(response, log, callbacks = {}) {
       const { done, value } = await reader.read();
       if (done) break;
       bytesReceived += value?.byteLength || 0;
-      buffer += decoder.decode(value, { stream: true });
+      const text = decoder.decode(value, { stream: true });
+      buffer += text;
+      // A "\n\n" separator needs a new "\n"; searching without one recopies the whole image.
+      if (!text.includes("\n")) continue;
 
       let sepIdx;
       while ((sepIdx = buffer.indexOf("\n\n")) !== -1) {

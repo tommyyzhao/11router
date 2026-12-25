@@ -94,10 +94,16 @@ export function observeThinking(response, collect) {
   function read(chunk) {
     if (!collect) return;
     try {
-      pending += decoder.decode(chunk, { stream: !!chunk });
+      const text = decoder.decode(chunk, { stream: !!chunk });
+      pending += text;
       if (json) {
         if (pending.length > MAX_FRAME_CHARS) collect = null;
         else if (!chunk) collect(JSON.parse(pending), true);
+        return;
+      }
+      // Mid-line read: only the frame cap applies. Splitting would recopy the whole line.
+      if (chunk && !text.includes("\n")) {
+        if (pending.length > MAX_FRAME_CHARS) collect = null;
         return;
       }
       const lines = pending.split("\n");

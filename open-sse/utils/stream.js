@@ -158,6 +158,10 @@ export function createSSEStream(options = {}) {
       buffer += text;
       reqLogger?.appendProviderChunk?.(text);
 
+      // No new line end, no new line: searching would flatten and copy the whole
+      // buffer on every read of a multi-MB line (quadratic).
+      if (!text.includes("\n")) return;
+
       const lines = buffer.split("\n");
       buffer = lines.pop() || "";
 

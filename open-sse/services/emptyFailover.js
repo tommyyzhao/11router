@@ -187,7 +187,9 @@ export async function peekStreamForContent(body, { deadlineMs = EMPTY_PEEK_DEADL
       return settle({ outcome: state.sawContent ? "content" : "empty", timedOut: false, head: headChunks, reader, pendingRead: null, finishReason: state.finishReason });
     }
     headChunks.push(value);
-    textBuf += decoder.decode(value, { stream: true });
+    const text = decoder.decode(value, { stream: true });
+    textBuf += text;
+    if (!text.includes("\n")) continue; // still mid-line: nothing new to scan, don't recopy it
     scanSSEBuffer(textBuf, state);
     textBuf = state.pending; // only the not-yet-complete line carries over
     if (state.sawContent) {
