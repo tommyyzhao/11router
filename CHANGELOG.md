@@ -1,6 +1,7 @@
 # Unreleased
 
 ## Fixes
+- **Dead proxy**: a non-strict proxy whose connect times out is skipped for 30s (one request then probes it) instead of costing every request the full connect timeout before the same direct fallback. `strictProxy` behaviour is unchanged.
 - **DNS bypass (Cursor, Gemini CLI, Antigravity, Kiro)**: blocked Google DNS costs about 3 s once per 30 s instead of 44-50 s per request; requests reuse pooled sockets instead of leaking one each; client aborts and header timeouts now stop the upstream call.
 - **Claude OAuth request signing**: compute the body hash (cch) in uint32 halves instead of BigInt, about 5x less CPU on large requests; identical digests.
 - **RTK**: tool results with long runs of spaces, blank lines or unterminated terminal-title sequences no longer block the server; the affected patterns now run in linear time with unchanged output.

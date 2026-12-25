@@ -23,10 +23,13 @@ function hasClaudeCliHeader(headers) {
 
 const proxyDispatchers = new Map();
 const directDispatchers = new Map();
+// scheme://host:port of a proxy whose connect timed out → Date.now() until which non-strict requests skip it
+const deadProxies = new Map();
 
 export function resetDirectDispatchersForTests() {
   directDispatchers.clear();
   proxyDispatchers.clear();
+  deadProxies.clear();
 }
 
 export function isStaleSocketError(error) {
@@ -332,6 +335,40 @@ function evictOldest(cacheMap) {
   }
 }
 
+// Only a connect timeout is remembered: refused/unresolvable proxies already fail fast.
+function noteProxyConnect(key, err) {
+  if (!err) return void deadProxies.delete(key);
+  if (err.code !== "UND_ERR_CONNECT_TIMEOUT") return;
+  if (!deadProxies.has(key)) evictOldest(deadProxies);
+  deadProxies.set(key, Date.now() + MEMORY_CONFIG.deadProxyTtlMs);
+}
+
+// Non-strict only. After the TTL, one request probes while the others keep going direct for up to
+// deadProxyProbeMs; a mark idle for a further TTL is forgotten.
+function assertProxyNotDead(key) {
+  const until = deadProxies.get(key);
+  if (until === undefined) return;
+  const now = Date.now();
+  if (now >= until + MEMORY_CONFIG.deadProxyTtlMs) return void deadProxies.delete(key);
+  if (now >= until) return void deadProxies.set(key, now + MEMORY_CONFIG.deadProxyProbeMs);
+  throw new Error(`connect to ${key} timed out recently, skipping it for ${Math.ceil((until - now) / 1000)}s`);
+}
+
+async function fetchViaProxy(url, options, proxyUrl, forceFreshSocket, strictProxy) {
+  const key = safeProxyHost(proxyUrl);
+  if (!strictProxy) assertProxyNotDead(key);
+  try {
+    const res = await fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket);
+    deadProxies.delete(key);
+    return res;
+  } catch (err) {
+    // HTTP(S) proxies report from their connector (getDispatcher): this error code alone could be
+    // the target's TLS behind the tunnel. undici's SOCKS5 agent only times out on the proxy itself.
+    if (key.startsWith("socks")) noteProxyConnect(key, err.cause || err);
+    throw err;
+  }
+}
+
 async function getOrCreateDirectAgent(key, insecure, keepAliveTimeout, keepAliveMaxTimeout) {
   const cached = directDispatchers.get(key);
   if (cached) return cached;
@@ -397,13 +434,22 @@ async function getDispatcher(proxyUrl, insecure = false, forceFreshSocket = fals
     if (proxyDispatchers.size >= MEMORY_CONFIG.proxyDispatchersMaxSize) {
       proxyDispatchers.delete(proxyDispatchers.keys().next().value);
     }
-    const { ProxyAgent } = await import("undici");
+    const { ProxyAgent, Pool } = await import("undici");
+    const proxyKey = safeProxyHost(normalized);
     const dispatcher = new ProxyAgent({
       uri: normalized,
       connect: EYEBALLS_CONNECT,
       requestTls: { ecdhCurve: TLS_ECDH_CURVE, ...(insecure ? { rejectUnauthorized: false } : {}) },
       keepAliveTimeout,
       keepAliveMaxTimeout,
+      // The pool that dials the proxy itself (unused for SOCKS): record whether that dial worked.
+      clientFactory: (origin, opts) => new Pool(origin, {
+        ...opts,
+        connect: (params, callback) => opts.connect(params, (err, socket) => {
+          noteProxyConnect(proxyKey, err);
+          callback(err, socket);
+        }),
+      }),
     });
     proxyDispatchers.set(key, dispatcher);
   }
@@ -581,7 +627,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
     if (proxyUrl) {
       // Proxy resolves DNS externally (not affected by /etc/hosts) — use proxy directly
       try {
-        return await fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket);
+        return await fetchViaProxy(url, options, proxyUrl, forceFreshSocket, proxyOptions?.strictProxy === true);
       } catch (proxyError) {
         if (proxyOptions?.strictProxy === true) {
           throw new Error(`[ProxyFetch] Proxy required but failed (strictProxy=true): ${proxyError.message}`);
@@ -600,7 +646,7 @@ export async function proxyAwareFetch(url, options = {}, proxyOptions = null) {
 
   if (proxyUrl) {
     try {
-      return await fetchWithTlsFallback(url, options, proxyUrl, forceFreshSocket);
+      return await fetchViaProxy(url, options, proxyUrl, forceFreshSocket, proxyOptions?.strictProxy === true);
     } catch (proxyError) {
       // If strictProxy is enabled, fail hard instead of falling back to direct
       if (proxyOptions?.strictProxy === true) {

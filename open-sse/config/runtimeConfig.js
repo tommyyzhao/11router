@@ -45,6 +45,8 @@ export const MEMORY_CONFIG = {
   sessionCleanupIntervalMs: 30 * 60 * 1000,
   dnsCacheTtlMs: 5 * 60 * 1000,
   proxyDispatchersMaxSize: 20,
+  deadProxyTtlMs: 30 * 1000,   // non-strict requests go direct this long after a proxy connect timeout
+  deadProxyProbeMs: 12 * 1000, // one probe's head start: just over undici's 10s connect timeout
 };
 
 // Parse a positive integer env override, falling back to a default.
