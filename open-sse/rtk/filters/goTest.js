@@ -145,7 +145,7 @@ export function goTest(input) {
   for (const [name, pkg] of packages) {
     if (pkg.fail === 0) continue;
     out.push(`\n${compactPackage(name)} (${pkg.pass} passed, ${pkg.fail} failed)`);
-    for (const test of pkg.failedTests) {
+    for (const test of new Set(pkg.failedTests)) { // reruns share one output list
       out.push(`  [FAIL] ${test}`);
       for (const line of outputsByTest.get(`${name}\0${test}`) || []) {
         out.push(`     ${line.trim()}`);
@@ -156,7 +156,8 @@ export function goTest(input) {
   const residualText = residual.join("\n").replace(/\n+$/, "");
   if (residualText.trim()) out.push(`\n${residualText}`);
 
-  return out.join("\n").replace(/\n+$/, "");
+  // (?<!\n): event output may carry long inner newline runs; keep this linear.
+  return out.join("\n").replace(/(?<!\n)\n+$/, "");
 }
 
 function compactPackage(name) {
