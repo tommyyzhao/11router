@@ -99,7 +99,10 @@ export async function convertResponsesStreamToJson(stream) {
       const { done, value } = await readResponsesJsonChunk(reader);
       if (done) break;
 
-      buffer += decoder.decode(value, { stream: true });
+      const text = decoder.decode(value, { stream: true });
+      buffer += text;
+      // A "\n\n" separator needs a new "\n"; splitting without one recopies a huge event.
+      if (!text.includes("\n")) continue;
       const messages = buffer.split("\n\n");
       buffer = messages.pop() || "";
 

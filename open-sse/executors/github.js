@@ -191,7 +191,9 @@ export class GithubExecutor extends BaseExecutor {
 
     const transformStream = new TransformStream({
       async transform(chunk, controller) {
-        buffer += decoder.decode(chunk, { stream: true });
+        const text = decoder.decode(chunk, { stream: true });
+        buffer += text;
+        if (!text.includes("\n")) return; // mid-line: don't recopy the whole buffer
         const lines = buffer.split("\n");
 
         buffer = lines.pop() || "";

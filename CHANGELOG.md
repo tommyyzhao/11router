@@ -1,6 +1,7 @@
 # Unreleased
 
 ## Fixes
+- **Long SSE lines**: a multi-MB line (inline image, large final Responses event) is no longer re-searched on every network read, which cost quadratic CPU and stalled other streams.
 - **SSE compression**: client-facing streams send `Cache-Control: no-transform`, so the built server no longer gzips and sync-flushes every event (less CPU, more bytes on the wire).
 - **Usage page**: `/api/usage/stream` sends only the live fields the page reads (`activeRequests`, `recentRequests`, `errorProvider`, `pending`) and no longer recomputes all-time totals for every open tab after every request. Read totals from `/api/usage/stats`.
 - **API key limits**: the usage-limit check keeps a running total per key and sums only new rows, instead of re-summing the key's whole period on every request.
