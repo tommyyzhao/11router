@@ -56,6 +56,44 @@ function mergeRound64(accumulator, value) {
   return ((accumulator ^ round64(0n, value)) * PRIME64_1 + PRIME64_4) & MASK64;
 }
 
+// uint32 halves of PRIME64_1 and PRIME64_2, for the stripe loop.
+const P1_LO = Number(PRIME64_1 & 0xFFFFFFFFn);
+const P1_HI = Number(PRIME64_1 >> 32n);
+const P2_LO = Number(PRIME64_2 & 0xFFFFFFFFn);
+const P2_HI = Number(PRIME64_2 >> 32n);
+
+// High 32 bits of a uint32 x uint32 product, given its low 32 bits. The double
+// product is off by at most 2^10, far below half of 2^32, so rounding is exact.
+function mulHigh(a, b, low) {
+  return ((a * b - low) / 0x100000000 + 0.5) >>> 0;
+}
+
+// round64 over every 4th 8-byte word of [offset, end): one of the four stripe
+// accumulators. Kept in uint32 halves because BigInt allocates on every
+// operation, and this loop covers the whole request body.
+function accumulate(buffer, offset, end, seed) {
+  let lo = Number(seed & 0xFFFFFFFFn);
+  let hi = Number((seed >> 32n) & 0xFFFFFFFFn);
+  // DataView reads any alignment and runs about twice as fast as readUInt32LE here.
+  const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  for (; offset < end; offset += 32) {
+    const inLo = view.getUint32(offset, true);
+    const inHi = view.getUint32(offset + 4, true);
+    // accumulator += input * PRIME64_2
+    const mulLo = Math.imul(inLo, P2_LO) >>> 0;
+    const mulHi = mulHigh(inLo, P2_LO, mulLo) + Math.imul(inLo, P2_HI) + Math.imul(inHi, P2_LO);
+    const sum = lo + mulLo;
+    const sumLo = sum >>> 0;
+    const sumHi = (hi + mulHi + (sum > 0xFFFFFFFF ? 1 : 0)) >>> 0;
+    // rotate left 31, then multiply by PRIME64_1
+    const rotLo = ((sumLo << 31) | (sumHi >>> 1)) >>> 0;
+    const rotHi = ((sumHi << 31) | (sumLo >>> 1)) >>> 0;
+    lo = Math.imul(rotLo, P1_LO) >>> 0;
+    hi = (mulHigh(rotLo, P1_LO, lo) + Math.imul(rotLo, P1_HI) + Math.imul(rotHi, P1_LO)) >>> 0;
+  }
+  return (BigInt(hi) << 32n) | BigInt(lo);
+}
+
 // xxHash64 over raw bytes. Pure JS so the fingerprint does not add a native
 // dependency to the server package.
 export function xxHash64(buffer, seed = 0n) {
@@ -64,18 +102,12 @@ export function xxHash64(buffer, seed = 0n) {
   let hash;
 
   if (length >= 32) {
-    let v1 = (seed + PRIME64_1 + PRIME64_2) & MASK64;
-    let v2 = (seed + PRIME64_2) & MASK64;
-    let v3 = seed & MASK64;
-    let v4 = (seed - PRIME64_1) & MASK64;
-    const limit = length - 32;
-
-    while (offset <= limit) {
-      v1 = round64(v1, buffer.readBigUInt64LE(offset)); offset += 8;
-      v2 = round64(v2, buffer.readBigUInt64LE(offset)); offset += 8;
-      v3 = round64(v3, buffer.readBigUInt64LE(offset)); offset += 8;
-      v4 = round64(v4, buffer.readBigUInt64LE(offset)); offset += 8;
-    }
+    const end = length - (length % 32);
+    const v1 = accumulate(buffer, 0, end, (seed + PRIME64_1 + PRIME64_2) & MASK64);
+    const v2 = accumulate(buffer, 8, end, (seed + PRIME64_2) & MASK64);
+    const v3 = accumulate(buffer, 16, end, seed & MASK64);
+    const v4 = accumulate(buffer, 24, end, (seed - PRIME64_1) & MASK64);
+    offset = end;
 
     hash = (rotl64(v1, 1n) + rotl64(v2, 7n) + rotl64(v3, 12n) + rotl64(v4, 18n)) & MASK64;
     hash = mergeRound64(hash, v1);
