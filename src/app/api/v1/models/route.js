@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { PROVIDER_MODELS, PROVIDER_ID_TO_ALIAS, getModelKind } from "@/shared/constants/models";
 import {
   ALIAS_TO_ID,
@@ -70,67 +71,83 @@ function comboSeatCapabilities(seat) {
 }
 
 const OPENCODE_CACHE_TTL_MS = 5 * 60 * 1000;
-const OPENCODE_ERROR_TTL_MS = 30 * 1000;
 const OPENCODE_FETCH_TIMEOUT_MS = 4000;
-let opencodeModelsCache = { result: null, expiresAt: 0 };
-let opencodeModelsInflight = null;
+// opencode has a static list to fall back on, so a first call barely waits for it.
+const OPENCODE_COLD_WAIT_MS = 1000;
+const COMPATIBLE_FETCH_TIMEOUT_MS = 5000;
+const DISCOVERY_ERROR_TTL_MS = 30 * 1000;
+const DISCOVERY_CACHE_MAX = 500;
+const discoveryCache = new Map();
 
 export function resetOpencodeModelsCache() {
-  opencodeModelsCache = { result: null, expiresAt: 0 };
-  opencodeModelsInflight = null;
+  discoveryCache.clear();
 }
 
-async function fetchOpencodeLiveModels() {
-  const now = Date.now();
-  if (opencodeModelsCache.expiresAt > now) {
-    return opencodeModelsCache.result;
+// Upstream discovery, stale-while-revalidate. A source that has answered (or failed)
+// before is served from memory at once and refreshed in the background, one fetch
+// per key. Only a never-settled source is waited for (up to waitMs if given).
+// fetcher returns null on failure: the last good value stays and retries back off.
+// Limit: changes upstream (and recovery) show up one call after the refresh.
+async function discover(key, fetcher, { ttlMs = 0, waitMs } = {}) {
+  let entry = discoveryCache.get(key);
+  if (!entry) {
+    if (discoveryCache.size >= DISCOVERY_CACHE_MAX) discoveryCache.delete(discoveryCache.keys().next().value);
+    entry = { value: null, expiresAt: 0, inflight: null };
+    discoveryCache.set(key, entry);
   }
-  if (opencodeModelsInflight) return opencodeModelsInflight;
-
-  opencodeModelsInflight = (async () => {
-    try {
-      const res = await fetch("https://opencode.ai/zen/v1/models", {
-        headers: { "x-opencode-client": "desktop" },
-        cache: "no-store",
-        signal: AbortSignal.timeout(OPENCODE_FETCH_TIMEOUT_MS),
+  if (!entry.inflight && entry.expiresAt <= Date.now()) {
+    entry.inflight = fetcher()
+      .catch(() => null)
+      .then((value) => {
+        if (value) entry.value = value;
+        entry.expiresAt = Date.now() + (value ? ttlMs : DISCOVERY_ERROR_TTL_MS);
+        entry.inflight = null;
       });
-      if (!res.ok) {
-        opencodeModelsCache = { result: opencodeModelsCache.result, expiresAt: Date.now() + OPENCODE_ERROR_TTL_MS };
-        return opencodeModelsCache.result;
-      }
-      const data = await res.json();
-      const raw = Array.isArray(data?.models) ? data.models : Array.isArray(data?.data) ? data.data : [];
-      const KNOWN_FREE = new Set(["big-pickle"]);
-      const DEAD = new Set(["deepseek-v4-flash-free"]);
-      const models = raw
-        .filter((m) => {
-          const id = m?.id || m?.name;
-          if (typeof id !== "string") return false;
-          return id.endsWith("-free") || KNOWN_FREE.has(id);
-        })
-        .filter((m) => !DEAD.has(m?.id || m?.name))
-        .map((m) => {
-          const id = m.id || m.name;
-          const caps = {};
-          if (m.limit?.context) caps.contextWindow = m.limit.context;
-          if (m.limit?.output) caps.maxOutput = m.limit.output;
-          if (m.capabilities?.reasoning?.supported) caps.reasoning = true;
-          if (m.capabilities?.tools?.supported) caps.tools = true;
-          return { id, name: m.name || id, capabilities: Object.keys(caps).length ? caps : undefined };
-        });
-      const result = models.length ? { models } : null;
-      opencodeModelsCache = { result, expiresAt: Date.now() + OPENCODE_CACHE_TTL_MS };
-      return result;
-    } catch {
-      opencodeModelsCache = { result: opencodeModelsCache.result, expiresAt: Date.now() + OPENCODE_ERROR_TTL_MS };
-      return opencodeModelsCache.result;
-    } finally {
-      opencodeModelsInflight = null;
-    }
-  })();
-
-  return opencodeModelsInflight;
+  }
+  if (!entry.expiresAt) {
+    let timer;
+    await (waitMs === undefined
+      ? entry.inflight
+      : Promise.race([entry.inflight, new Promise((resolve) => { timer = setTimeout(resolve, waitMs); })]));
+    clearTimeout(timer);
+  }
+  return entry.value;
 }
+
+async function requestOpencodeModels() {
+  const res = await fetch("https://opencode.ai/zen/v1/models", {
+    headers: { "x-opencode-client": "desktop" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(OPENCODE_FETCH_TIMEOUT_MS),
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  const raw = Array.isArray(data?.models) ? data.models : Array.isArray(data?.data) ? data.data : [];
+  const KNOWN_FREE = new Set(["big-pickle"]);
+  const DEAD = new Set(["deepseek-v4-flash-free"]);
+  const models = raw
+    .filter((m) => {
+      const id = m?.id || m?.name;
+      if (typeof id !== "string") return false;
+      return id.endsWith("-free") || KNOWN_FREE.has(id);
+    })
+    .filter((m) => !DEAD.has(m?.id || m?.name))
+    .map((m) => {
+      const id = m.id || m.name;
+      const caps = {};
+      if (m.limit?.context) caps.contextWindow = m.limit.context;
+      if (m.limit?.output) caps.maxOutput = m.limit.output;
+      if (m.capabilities?.reasoning?.supported) caps.reasoning = true;
+      if (m.capabilities?.tools?.supported) caps.tools = true;
+      return { id, name: m.name || id, capabilities: Object.keys(caps).length ? caps : undefined };
+    });
+  return { models };
+}
+
+const fetchOpencodeLiveModels = () => discover("opencode", requestOpencodeModels, {
+  ttlMs: OPENCODE_CACHE_TTL_MS,
+  waitMs: OPENCODE_COLD_WAIT_MS,
+});
 
 // Per-provider live model resolvers. Each receives a connection record and
 // returns { models: [{ id, name? }, ...] } | null on failure.
@@ -330,18 +347,23 @@ async function fetchCompatibleModelIds(connection) {
     return [];
   }
 
+  // Keyed by node, endpoint and credential: an edited node is a new source, and
+  // no list is ever shared between credentials. Never keyed by the client request.
+  const key = createHash("sha256").update(JSON.stringify([connection.provider, url, connection.apiKey])).digest("hex");
+  return (await discover(key, () => requestCompatibleModelIds(url, headers))) || [];
+}
+
+async function requestCompatibleModelIds(url, headers) {
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
     const response = await fetch(url, {
       method: "GET",
       headers: { ...headers, [INTERNAL_MODELS_FETCH_HEADER]: "1" },
       cache: "no-store",
-      signal: controller.signal,
+      // Covers the body too: a stalled body must not pin the single-flight slot.
+      signal: AbortSignal.timeout(COMPATIBLE_FETCH_TIMEOUT_MS),
     });
-    clearTimeout(timeoutId);
 
-    if (!response.ok) return [];
+    if (!response.ok) return null;
 
     const data = await response.json();
     const rawModels = parseOpenAIStyleModels(data);
@@ -354,7 +376,7 @@ async function fetchCompatibleModelIds(connection) {
       )
     );
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -622,8 +644,10 @@ export async function buildModelsList(kindFilter, options = {}) {
       });
     }
   } else {
-    for (const [providerId, conn] of activeConnectionByProvider.entries()) {
-      if (!providerMatchesKinds(providerId, kindFilter)) continue;
+    // Concurrent so that cold discovery waits overlap instead of adding up.
+    const perProvider = await Promise.all(Array.from(activeConnectionByProvider, async ([providerId, conn]) => {
+      const models = [];
+      if (!providerMatchesKinds(providerId, kindFilter)) return models;
 
       const staticAlias = PROVIDER_ID_TO_ALIAS[providerId] || providerId;
       const outputAlias = (
@@ -634,7 +658,7 @@ export async function buildModelsList(kindFilter, options = {}) {
       // Skip providers disabled via the "*" wildcard sentinel before running
       // any live catalog fetch (including noAuth providers such as opencode).
       if (isProviderDisabled(outputAlias) || isProviderDisabled(staticAlias) || isProviderDisabled(providerId)) {
-        continue;
+        return models;
       }
       const providerModels = PROVIDER_MODELS[staticAlias] || [];
       let enabledModels = conn?.providerSpecificData?.enabledModels;
@@ -845,7 +869,9 @@ export async function buildModelsList(kindFilter, options = {}) {
           owned_by: outputAlias,
         });
       }
-    }
+      return models;
+    }));
+    models.push(...perProvider.flat());
   }
 
   if (includeUnavailable && !dbUnavailable) {
