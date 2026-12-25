@@ -10,7 +10,6 @@ beforeEach(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "9router-api-key-"));
   vi.stubEnv("DATA_DIR", tempDir);
   vi.stubGlobal("_dbAdapter", undefined);
-  vi.stubGlobal("_recentRing", undefined);
   vi.resetModules();
   db = await import("@/lib/db/index.js");
   await db.initDb();
