@@ -84,6 +84,11 @@ export class BaseExecutor {
     return status === HTTP_STATUS.RATE_LIMITED && urlIndex + 1 < this.getFallbackCount();
   }
 
+  // False only when a null from refreshCredentials is provably final, so callers skip the backoff.
+  canRefresh(credentials) {
+    return this.refreshCredentials !== BaseExecutor.prototype.refreshCredentials;
+  }
+
   // Override in subclass for provider-specific refresh
   async refreshCredentials(credentials, log, proxyOptions = null) {
     return null;

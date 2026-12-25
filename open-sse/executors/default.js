@@ -357,9 +357,7 @@ export class DefaultExecutor extends BaseExecutor {
       : this.refreshWithForm(grant.url(), params, proxyOptions);
   }
 
-  async refreshCredentials(credentials, log, proxyOptions = null) {
-    if (!credentials.refreshToken) return null;
-
+  getRefresher(credentials, proxyOptions) {
     const refreshers = {
       claude: () => this.refreshFromGrant(credentials, proxyOptions),
       codex: () => this.refreshFromGrant(credentials, proxyOptions),
@@ -375,8 +373,19 @@ export class DefaultExecutor extends BaseExecutor {
       "opencode-go": () => this.refreshFromGrant(credentials, proxyOptions),
       "opencode-zen": () => this.refreshFromGrant(credentials, proxyOptions)
     };
+    return refreshers[this.provider];
+  }
 
-    const refresher = refreshers[this.provider];
+  canRefresh(credentials) {
+    // A subclass with its own refresh (MiniMax lease) may not need any of this
+    if (this.refreshCredentials !== DefaultExecutor.prototype.refreshCredentials) return true;
+    return Boolean(credentials?.refreshToken && this.getRefresher(credentials));
+  }
+
+  async refreshCredentials(credentials, log, proxyOptions = null) {
+    if (!credentials.refreshToken) return null;
+
+    const refresher = this.getRefresher(credentials, proxyOptions);
     if (!refresher) return null;
 
     try {

@@ -149,7 +149,7 @@ export async function handleImageGenerationCore({
   ) {
     const newCredentials = await refreshWithRetry(
       () => executor.refreshCredentials(credentials, log),
-      3,
+      executor.canRefresh?.(credentials) === false ? 1 : 3,
       log
     );
 
