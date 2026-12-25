@@ -47,8 +47,21 @@ function ensureRuntimeDir() {
   return dir;
 }
 
-function hasModule(name) {
-  return fs.existsSync(path.join(getRuntimeNodeModules(), name, "package.json"));
+// Version of a runtime package whose entry file is present, else null.
+function installedVersion(name) {
+  const root = path.join(getRuntimeNodeModules(), name);
+  try {
+    const { version, main = "index.js" } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+    return fs.existsSync(path.join(root, main)) ? version : null;
+  } catch { return null; }
+}
+
+// Upgrading a copy that already works must not hold up the launch; it is retried next time.
+const UPGRADE_TIMEOUT_MS = 30000;
+
+// npm counts a same-version folder as installed, so a broken copy must go first.
+function removeModule(name) {
+  try { fs.rmSync(path.join(getRuntimeNodeModules(), name), { recursive: true, force: true }); } catch {}
 }
 
 function isGlibcRuntime() {
@@ -97,7 +110,8 @@ function summarizeNpmError(stderr = "") {
 
 function runNpmInstall({ cwd, pkgs, extraArgs = [], timeout = 180000 }) {
   // Global npm lifecycle hooks inherit npm_config_global=true; cwd alone cannot override it.
-  const args = ["install", ...pkgs, "--global=false", "--no-audit", "--no-fund", "--prefer-online", ...extraArgs];
+  // --save: an unsaved package is pruned by the next install into this folder.
+  const args = ["install", ...pkgs, "--global=false", "--save", "--no-audit", "--no-fund", "--prefer-online", ...extraArgs];
   const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
   const res = spawnSync(npmCmd, args, {
     cwd,
@@ -111,8 +125,7 @@ function runNpmInstall({ cwd, pkgs, extraArgs = [], timeout = 180000 }) {
 
 function npmInstall(pkgs, opts = {}) {
   const cwd = ensureRuntimeDir();
-  const extra = opts.optional ? ["--no-save"] : [];
-  if (opts.ignoreScripts) extra.push("--ignore-scripts");
+  const extra = opts.ignoreScripts ? ["--ignore-scripts"] : [];
   if (!opts.silent) console.log("⏳ Installing SQLite engine (first run)...");
   const res = runNpmInstall({ cwd, pkgs, extraArgs: extra, timeout: opts.timeout || 180000 });
   if (!res.ok && !opts.silent) {
@@ -145,8 +158,9 @@ function ensureSqliteRuntime({ silent = false } = {}) {
     if (sqlJsOk) sqlJsOk = isSqlJsWasmValid();
   }
 
-  const needBetterSqlite = !hasModule("better-sqlite3") || !isBetterSqliteBinaryValid();
-  if (!needBetterSqlite) {
+  const usable = () => installedVersion("better-sqlite3") !== null && isBetterSqliteBinaryValid();
+  const healthy = usable();
+  if (healthy && installedVersion("better-sqlite3") === BETTER_SQLITE3_VERSION) {
     if (!silent) console.log("✅ SQLite engine ready");
     return { betterSqlite: true, sqlJs: sqlJsOk };
   }
@@ -154,9 +168,11 @@ function ensureSqliteRuntime({ silent = false } = {}) {
   // npm injects an implicit `node-gyp rebuild` for any package carrying a
   // binding.gyp, which would demand build tools even though 13.x already bundles
   // the binary — skip scripts so the bundled prebuild is used as-is.
-  const ok = npmInstall([`better-sqlite3@${BETTER_SQLITE3_VERSION}`], { optional: true, silent, ignoreScripts: USE_NAPI_BUILD });
+  // A healthy copy of another version stays until npm replaces it, so a failed upgrade keeps it.
+  if (!healthy) removeModule("better-sqlite3");
+  npmInstall([`better-sqlite3@${BETTER_SQLITE3_VERSION}`], { silent, ignoreScripts: USE_NAPI_BUILD, timeout: healthy ? UPGRADE_TIMEOUT_MS : undefined });
   return {
-    betterSqlite: ok && hasModule("better-sqlite3") && isBetterSqliteBinaryValid(),
+    betterSqlite: usable(),
     sqlJs: sqlJsOk,
   };
 }
@@ -178,4 +194,7 @@ module.exports = {
   getRuntimeNodeModules,
   runNpmInstall,
   summarizeNpmError,
+  installedVersion,
+  removeModule,
+  UPGRADE_TIMEOUT_MS,
 };
