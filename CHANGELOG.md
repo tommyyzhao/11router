@@ -1,6 +1,7 @@
 # Unreleased
 
 ## Fixes
+- **DNS bypass (Cursor, Gemini CLI, Antigravity, Kiro)**: blocked Google DNS costs about 3 s once per 30 s instead of 44-50 s per request; requests reuse pooled sockets instead of leaking one each; client aborts and header timeouts now stop the upstream call.
 - **Claude OAuth request signing**: compute the body hash (cch) in uint32 halves instead of BigInt, about 5x less CPU on large requests; identical digests.
 - **RTK**: tool results with long runs of spaces, blank lines or unterminated terminal-title sequences no longer block the server; the affected patterns now run in linear time with unchanged output.
 - **Long SSE lines**: a multi-MB line (inline image, large final Responses event) is no longer re-searched on every network read, which cost quadratic CPU and stalled other streams.
