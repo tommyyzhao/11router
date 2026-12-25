@@ -374,44 +374,55 @@ export async function getUsageHistory(filter = {}) {
   }));
 }
 
+// Splits a report window: usageDaily supplies the days dated after `after`, history
+// rows before `until` supply the rest. Rows are needed for the partial first day of
+// a rolling window, and up to a db.json import: its daily totals also count history
+// that the old store had already trimmed.
+function splitAtDay(db, rowsThrough) {
+  const migratedAt = db.get(`SELECT value FROM _meta WHERE key = 'migratedAt'`)?.value || "";
+  const last = migratedAt > rowsThrough ? migratedAt : rowsThrough;
+  if (!last) return { after: "", until: "" };
+  const d = new Date(last);
+  return { after: getLocalDateKey(d), until: new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).toISOString() };
+}
+
 /**
  * Rolling local spend for one connection (quota cards without upstream %).
  * Returns { requests, promptTokens, completionTokens, cost } for 7d and 30d.
  */
 export async function getLocalSpendForConnection(connectionId, { days = 30 } = {}) {
   const db = await getAdapter();
-  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-  const sevenAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  // Reading a quiet connection's rows is cheaper than parsing a month of daily totals.
+  // ponytail: fixed cut-off; just above it, very large daily totals can cost more than the rows.
+  const busy = db.get(`SELECT 1 FROM usageHistory WHERE connectionId = ? LIMIT 1 OFFSET 10000`, [connectionId]);
 
-  const row = db.get(
-    `SELECT
-       COUNT(*) AS requests,
-       COALESCE(SUM(promptTokens), 0) AS promptTokens,
-       COALESCE(SUM(completionTokens), 0) AS completionTokens,
-       COALESCE(SUM(cost), 0) AS cost
-     FROM usageHistory
-     WHERE connectionId = ? AND timestamp >= ?`,
-    [connectionId, since],
-  );
-  const row7 = db.get(
-    `SELECT
-       COUNT(*) AS requests,
-       COALESCE(SUM(promptTokens), 0) AS promptTokens,
-       COALESCE(SUM(completionTokens), 0) AS completionTokens,
-       COALESCE(SUM(cost), 0) AS cost
-     FROM usageHistory
-     WHERE connectionId = ? AND timestamp >= ?`,
-    [connectionId, sevenAgo],
-  );
+  const spend = (windowDays) => {
+    const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000).toISOString();
+    const { after, until } = busy ? splitAtDay(db, since) : { after: "9999", until: "9999" };
+    // +connectionId: seek the one-day time range, not every row of the connection.
+    const r = db.get(
+      `SELECT SUM(requests) AS requests, SUM(promptTokens) AS promptTokens,
+         SUM(completionTokens) AS completionTokens, SUM(cost) AS cost
+       FROM (
+         SELECT 1 AS requests, promptTokens, completionTokens, cost FROM usageHistory
+         WHERE ${busy ? "+" : ""}connectionId = ? AND timestamp >= ? AND timestamp < ?
+         UNION ALL
+         SELECT json_extract(e.value, '$.requests'), json_extract(e.value, '$.promptTokens'),
+           json_extract(e.value, '$.completionTokens'), json_extract(e.value, '$.cost')
+         FROM usageDaily d, json_each(d.data, '$.byAccount') e
+         WHERE d.dateKey > ? AND e.key = ?
+       )`,
+      [connectionId, since, until, after, connectionId],
+    );
+    return {
+      requests: Number(r?.requests) || 0,
+      promptTokens: Number(r?.promptTokens) || 0,
+      completionTokens: Number(r?.completionTokens) || 0,
+      cost: Number(r?.cost) || 0,
+    };
+  };
 
-  const pack = (r) => ({
-    requests: Number(r?.requests) || 0,
-    promptTokens: Number(r?.promptTokens) || 0,
-    completionTokens: Number(r?.completionTokens) || 0,
-    cost: Number(r?.cost) || 0,
-  });
-
-  return { d7: pack(row7), d30: pack(row) };
+  return { d7: spend(7), d30: spend(days) };
 }
 
 function loadDaysInRange(adapter, maxDays) {
@@ -437,18 +448,55 @@ function usageStart(period) {
 
 export async function getKeyUsage(period = "7d", keyId = null) {
   const db = await getAdapter();
+  // 24h is rolling, and one key seeks its own rows: both stay on history.
   // Keep the time predicate in the join so inactive keys still have a row.
+  if (period === "24h" || keyId !== null) {
+    return db.all(
+      `SELECT k.id AS keyId, k.name AS keyName, COUNT(h.id) AS requests,
+              COALESCE(SUM(h.promptTokens), 0) AS promptTokens,
+              COALESCE(SUM(h.completionTokens), 0) AS completionTokens,
+              COALESCE(SUM(h.cost), 0) AS cost, MAX(h.timestamp) AS lastUsed
+       FROM apiKeys k
+       LEFT JOIN usageHistory h ON h.apiKey = k.key AND h.timestamp >= ?
+       ${keyId !== null ? "WHERE k.id = ?" : ""}
+       GROUP BY k.id, k.name ORDER BY k.createdAt, k.id`,
+      keyId !== null ? [usageStart(period), keyId] : [usageStart(period)]
+    );
+  }
+
+  const since = usageStart(period);
+  const { after, until } = splitAtDay(db, since && new Date(Date.parse(since) - 1).toISOString());
+  const totals = new Map();
+  // Group by the apiKey field: byApiKey map keys are "key|model|provider" and keys may contain "|".
+  const add = ({ apiKey, requests, promptTokens, completionTokens, cost }) => {
+    let t = totals.get(apiKey);
+    if (!t) totals.set(apiKey, (t = { requests: 0, promptTokens: 0, completionTokens: 0, cost: 0 }));
+    t.requests += requests || 0;
+    t.promptTokens += promptTokens || 0;
+    t.completionTokens += completionTokens || 0;
+    t.cost += cost || 0;
+  };
+  for (const row of loadDaysInRange(db, { today: 1, "7d": 7, "30d": 30, "60d": 60 }[period])) {
+    if (row.dateKey > after) Object.values(parseJson(row.data, {}).byApiKey || {}).forEach(add);
+  }
+  db.all(
+    `SELECT apiKey, COUNT(*) AS requests, SUM(promptTokens) AS promptTokens,
+            SUM(completionTokens) AS completionTokens, SUM(cost) AS cost
+     FROM usageHistory WHERE apiKey IN (SELECT key FROM apiKeys) AND timestamp >= ? AND timestamp < ?
+     GROUP BY apiKey`,
+    [since, until]
+  ).forEach(add);
+
   return db.all(
-    `SELECT k.id AS keyId, k.name AS keyName, COUNT(h.id) AS requests,
-            COALESCE(SUM(h.promptTokens), 0) AS promptTokens,
-            COALESCE(SUM(h.completionTokens), 0) AS completionTokens,
-            COALESCE(SUM(h.cost), 0) AS cost, MAX(h.timestamp) AS lastUsed
-     FROM apiKeys k
-     LEFT JOIN usageHistory h ON h.apiKey = k.key AND h.timestamp >= ?
-     ${keyId !== null ? "WHERE k.id = ?" : ""}
-     GROUP BY k.id, k.name ORDER BY k.createdAt, k.id`,
-    keyId !== null ? [usageStart(period), keyId] : [usageStart(period)]
-  );
+    `SELECT k.id AS keyId, k.name AS keyName, k.key,
+            (SELECT MAX(timestamp) FROM usageHistory h WHERE h.apiKey = k.key AND h.timestamp >= ?) AS lastUsed
+     FROM apiKeys k ORDER BY k.createdAt, k.id`,
+    [since]
+  ).map(({ keyId, keyName, key, lastUsed }) => ({
+    keyId, keyName,
+    ...(totals.get(key) || { requests: 0, promptTokens: 0, completionTokens: 0, cost: 0 }),
+    lastUsed,
+  }));
 }
 
 export async function getUsageStats(period = "all", keyId = null) {
