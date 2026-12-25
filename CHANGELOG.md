@@ -1,6 +1,7 @@
 # Unreleased
 
 ## Fixes
+- **Usage page**: `/api/usage/stream` sends only the live fields the page reads (`activeRequests`, `recentRequests`, `errorProvider`, `pending`) and no longer recomputes all-time totals for every open tab after every request. Read totals from `/api/usage/stats`.
 - **API key limits**: the usage-limit check keeps a running total per key and sums only new rows, instead of re-summing the key's whole period on every request.
 - **Account failover**: on a 502/503/504 or network error, try the other ready accounts at once instead of retrying the same one for 6-9 s; if they all fail, the full retries still run and no account is locked for a short provider-wide blip.
 - **Auth failover**: a 401/403 on an account with nothing to refresh (e.g. a plain API key) now fails over at once instead of sleeping 3 s in the token-refresh retry.

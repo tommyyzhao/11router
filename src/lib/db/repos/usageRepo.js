@@ -13,7 +13,6 @@ function maskApiKey(key) {
 
 const PENDING_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 const ERROR_HIGHLIGHT_MS = 10 * 1000;
-const RING_CAP = 50;
 const RECENT_REQUEST_LIMIT = 20;
 const IMAGE_GENERATION_ENDPOINT = /^\/(?:api\/)?v1\/images\/generations\/?$/;
 const CONN_CACHE_TTL_MS = 30 * 1000;
@@ -27,14 +26,12 @@ if (!global._statsEmitter) {
   global._statsEmitter.setMaxListeners(50);
 }
 if (!global._pendingGroups) global._pendingGroups = new Map();
-if (!global._recentRing) global._recentRing = { items: [], initialized: false };
 if (!global._connectionMapCache) global._connectionMapCache = { map: {}, ts: 0 };
 if (!global._statsEmitTimers) global._statsEmitTimers = { pending: null, update: null };
 
 const pendingRequests = global._pendingRequests;
 const lastErrorProvider = global._lastErrorProvider;
 const pendingGroups = global._pendingGroups;
-const recentRing = global._recentRing;
 const connCache = global._connectionMapCache;
 const statsEmitTimers = global._statsEmitTimers;
 
@@ -102,13 +99,6 @@ function aggregateEntryToDay(day, entry) {
   addToCounter(day.byEndpoint, epKey, { ...vals, meta: { endpoint, rawModel: entry.model, provider: entry.provider } });
 }
 
-function pushToRing(entry) {
-  recentRing.items.push(entry);
-  if (recentRing.items.length > RING_CAP) {
-    recentRing.items = recentRing.items.slice(-RING_CAP);
-  }
-}
-
 async function getConnectionMapCached() {
   if (Date.now() - connCache.ts < CONN_CACHE_TTL_MS) return connCache.map;
   try {
@@ -120,20 +110,6 @@ async function getConnectionMapCached() {
     connCache.ts = Date.now();
   } catch {}
   return connCache.map;
-}
-
-async function ensureRingInitialized() {
-  if (recentRing.initialized) return;
-  recentRing.initialized = true;
-  try {
-    const db = await getAdapter();
-    const rows = db.all(`SELECT timestamp, provider, model, connectionId, apiKey, endpoint, cost, status, tokens FROM usageHistory ORDER BY id DESC LIMIT ?`, [RING_CAP]);
-    recentRing.items = rows.reverse().map((r) => ({
-      timestamp: r.timestamp, provider: r.provider, model: r.model, connectionId: r.connectionId,
-      apiKey: r.apiKey, endpoint: r.endpoint, cost: r.cost, status: r.status,
-      tokens: parseJson(r.tokens, {}),
-    }));
-  } catch {}
 }
 
 async function calculateCost(provider, model, tokens) {
@@ -240,13 +216,18 @@ export async function getActiveRequests() {
     }
   }
 
-  await ensureRingInitialized();
-  const recentRequests = buildRecentRequests(
-    [...recentRing.items].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
-  );
-
+  const recentRequests = getRecentRequests(await getAdapter());
   const errorProvider = (Date.now() - lastErrorProvider.ts < ERROR_HIGHLIGHT_MS) ? lastErrorProvider.provider : "";
-  return { activeRequests, recentRequests, errorProvider };
+  return { activeRequests, recentRequests, errorProvider, pending: pendingRequests };
+}
+
+// The last 100 entries are enough for 20 deduplicated ones.
+function getRecentRequests(db, apiKey = null) {
+  return buildRecentRequests(db.all(
+    `SELECT timestamp, provider, model, endpoint, tokens, status FROM usageHistory
+    ${apiKey ? "WHERE apiKey = ?" : ""} ORDER BY id DESC LIMIT 100`,
+    apiKey ? [apiKey] : []
+  ));
 }
 
 function buildRecentRequests(rows) {
@@ -346,7 +327,6 @@ export async function saveRequestUsage(entry) {
     });
 
     if (inserted) {
-      pushToRing(entry);
       scheduleStatsEvent("update", 250);
     }
   } catch (e) {
@@ -534,11 +514,6 @@ export async function getUsageStats(period = "all", keyId = null) {
   // Live pending/error state is global and cannot be attributed to one key.
   const pending = selected ? { byAccount: {}, byModel: {} } : pendingRequests;
 
-  // recentRequests from live history (last 100 entries enough for 20 deduped)
-  const recentRows = db.all(`SELECT timestamp, provider, model, endpoint, tokens, status FROM usageHistory
-    ${selected ? "WHERE apiKey = ?" : ""} ORDER BY id DESC LIMIT 100`, keyParams);
-  const recentRequests = buildRecentRequests(recentRows);
-
   const stats = {
     totalRequests: 0,
     totalPromptTokens: 0, totalCompletionTokens: 0, totalCachedTokens: 0, totalCost: 0,
@@ -546,7 +521,7 @@ export async function getUsageStats(period = "all", keyId = null) {
     last10Minutes: [],
     pending,
     activeRequests: [],
-    recentRequests,
+    recentRequests: getRecentRequests(db, selected?.key),
     errorProvider: !selected && (Date.now() - lastErrorProvider.ts < ERROR_HIGHLIGHT_MS) ? lastErrorProvider.provider : "",
   };
 

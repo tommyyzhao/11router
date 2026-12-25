@@ -1,17 +1,19 @@
-import { getUsageStats, statsEmitter, getActiveRequests, getActiveProviders } from "@/lib/db/index.js";
+import { statsEmitter, getActiveRequests, getActiveProviders } from "@/lib/db/index.js";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request) {
   const signal = request?.signal;
   const encoder = new TextEncoder();
-  const state = { closed: false, keepalive: null, onAbort: null, send: null, sendPending: null, sendActivity: null, cachedStats: null };
+  const state = { closed: false, keepalive: null, onAbort: null, send: null, sendActivity: null, lastFrame: null };
   const cleanup = () => {
     if (state.closed) return;
     state.closed = true;
     signal?.removeEventListener("abort", state.onAbort);
-    if (state.send) statsEmitter.off("update", state.send);
-    if (state.sendPending) statsEmitter.off("pending", state.sendPending);
+    if (state.send) {
+      statsEmitter.off("update", state.send);
+      statsEmitter.off("pending", state.send);
+    }
     if (state.sendActivity) statsEmitter.off("activity", state.sendActivity);
     clearInterval(state.keepalive);
   };
@@ -44,35 +46,15 @@ export async function GET(request) {
       statsEmitter.on("activity", state.sendActivity);
       state.sendActivity();
 
-      // Full stats refresh (heavy) + immediate lightweight push
+      // Live fields only: period totals come from /api/usage/stats.
       state.send = async () => {
         if (state.closed) return;
         try {
-          // Push lightweight update immediately so UI reflects changes fast
-          if (state.cachedStats) {
-            const { activeRequests, recentRequests, errorProvider } = await getActiveRequests();
-            if (state.closed) return;
-            const quickStats = { ...state.cachedStats, activeRequests, recentRequests, errorProvider };
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(quickStats)}\n\n`));
-          }
-          // Then do full recalc and update cache
-          const stats = await getUsageStats();
-          if (state.closed) return;
-          state.cachedStats = stats;
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(stats)}\n\n`));
-        } catch (error) {
-          fail(error);
-        }
-      };
-
-      // Lightweight push: only refresh activeRequests + recentRequests on pending changes
-      state.sendPending = async () => {
-        if (state.closed || !state.cachedStats) return;
-        try {
-          const { activeRequests, recentRequests, errorProvider } = await getActiveRequests();
-          if (state.closed) return;
-          const stats = { ...state.cachedStats, activeRequests, recentRequests, errorProvider };
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(stats)}\n\n`));
+          const frame = `data: ${JSON.stringify(await getActiveRequests())}\n\n`;
+          // One finished request fires both "pending" and "update".
+          if (state.closed || frame === state.lastFrame) return;
+          state.lastFrame = frame;
+          controller.enqueue(encoder.encode(frame));
         } catch (error) {
           fail(error);
         }
@@ -82,7 +64,7 @@ export async function GET(request) {
       if (state.closed) return;
 
       statsEmitter.on("update", state.send);
-      statsEmitter.on("pending", state.sendPending);
+      statsEmitter.on("pending", state.send);
 
       state.keepalive = setInterval(() => {
         if (state.closed) { clearInterval(state.keepalive); return; }
