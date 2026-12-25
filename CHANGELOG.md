@@ -1,6 +1,7 @@
 # Unreleased
 
 ## Fixes
+- **Claude OAuth request signing**: compute the body hash (cch) in uint32 halves instead of BigInt, about 5x less CPU on large requests; identical digests.
 - **Claude 5.6**: add `claude-opus-5-6` / `claude-sonnet-5-6` (models, pricing, capabilities); rewrite thinking-off to adaptive/low and forced tool_choice to auto, which both models reject.
 - **Mistral**: Inactive connections no longer spend live upstream usage calls from the Quota Tracker — disabled cards skip the health/plan checks, admin-console budget fetches, and the per-minute rate-limit probe, and fall back to local-spend rows from the request history.
 - **v0.5.116 integration**: adopt the DPI-resistant transport (packaged undici, happy-eyeballs, configurable TLS curve), keep-alive stale-socket replay, adaptive Claude thinking for OpenCode Go `/messages`, and `tool_reference` dedupe cleanup; retain local multi-wire OpenCode Go routing, request ingress guards and the HTTP/1.1-pinned direct dispatcher.
