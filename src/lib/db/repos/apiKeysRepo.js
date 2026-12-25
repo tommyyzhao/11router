@@ -106,14 +106,41 @@ export async function validateApiKey(key) {
   return row.isActive === 1 || row.isActive === true;
 }
 
-/** Spend of `key` in its limit's current reset period: { cost, tokens }. */
+/**
+ * Spend of `key` in its limit's current reset period: { cost, tokens }.
+ *
+ * Runs on every request of a limited key, so the total is kept in memory and only
+ * rows added since the last check are summed. It is re-summed from usageHistory
+ * when the period changes, when another connection wrote to the DB (data_version:
+ * second process, restore, scripts/backfill-usage-cost.mjs re-pricing old rows),
+ * when ids went backwards, or when that reads fewer rows than catching up.
+ * Limit: an UPDATE of cost/tokens or a DELETE in usageHistory through THIS
+ * connection is not noticed; nothing does that today.
+ */
 export async function getApiKeyPeriodUsage(key, reset, now = new Date()) {
   const db = await getAdapter();
-  const { start } = limitPeriodBounds(reset, now);
-  const row = db.get(
-    `SELECT COALESCE(SUM(cost), 0) AS cost, COALESCE(SUM(promptTokens + completionTokens), 0) AS tokens
-     FROM usageHistory WHERE apiKey = ?${start ? " AND timestamp >= ?" : ""}`,
-    start ? [key, start.toISOString()] : [key]
-  );
-  return { cost: row?.cost || 0, tokens: row?.tokens || 0 };
+  const start = limitPeriodBounds(reset, now).start?.toISOString() || "";
+  // Read the version first: a foreign commit after this line forces a re-sum next time.
+  const version = db.get(`PRAGMA data_version`).data_version;
+  const maxId = db.get(`SELECT MAX(id) AS id FROM usageHistory`).id || 0;
+  // On the adapter: shared by all route bundles, gone when the adapter is replaced.
+  const totals = (db.keyPeriodTotals ||= new Map());
+  let total = totals.get(key);
+  const added = total ? maxId - total.maxId : -1;
+  const reuse = added >= 0 && added <= total.rows && total.start === start && total.version === version;
+  if (!reuse || added > 0) {
+    // "+" keeps SQLite on the id range instead of the key's whole index range.
+    const row = db.get(
+      `SELECT COALESCE(SUM(cost), 0) AS cost, COALESCE(SUM(promptTokens + completionTokens), 0) AS tokens, COUNT(*) AS rows
+       FROM usageHistory WHERE ${reuse ? "id > ? AND +apiKey = ? AND +timestamp >= ?" : "apiKey = ? AND timestamp >= ?"}`,
+      reuse ? [total.maxId, key, start] : [key, start]
+    );
+    // Float adds can land just under a limit that SUM() reaches exactly (10 x $0.1), so
+    // each catch-up rounds up by 2 ulp: never below SUM(), above it by under 1e-15 of the total.
+    total = reuse
+      ? { ...total, maxId, cost: (total.cost + row.cost) * (1 + 2 * Number.EPSILON), tokens: total.tokens + row.tokens, rows: total.rows + row.rows }
+      : { ...row, start, version, maxId };
+    totals.set(key, total);
+  }
+  return { cost: total.cost, tokens: total.tokens };
 }
