@@ -17,7 +17,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { getRuntimeDir, getRuntimeNodeModules, runNpmInstall, summarizeNpmError } = require("./sqliteRuntime");
+const { getRuntimeDir, getRuntimeNodeModules, runNpmInstall, summarizeNpmError, installedVersion, removeModule, UPGRADE_TIMEOUT_MS } = require("./sqliteRuntime");
 
 const SYSTRAY_PKG = "systray2";
 const SYSTRAY_VERSION = "2.1.4";
@@ -36,8 +36,12 @@ const ARM64_TRAY_URL = "https://github.com/decolua/9router/releases/download/tra
 const ARM64_TRAY_SHA256 = "487e3c365aaa1eb6ad295bf3989711e975b52cee07505bf641c8559954881c81";
 const ARM64_RETRY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
-function hasSystray() {
-  return fs.existsSync(path.join(getRuntimeNodeModules(), SYSTRAY_PKG, "package.json"));
+function isSystrayUsable() {
+  const binName = process.platform === "darwin" ? "tray_darwin_release" : "tray_linux_release";
+  try {
+    return installedVersion(SYSTRAY_PKG) !== null
+      && fs.statSync(path.join(getRuntimeNodeModules(), SYSTRAY_PKG, "traybin", binName)).size > 0;
+  } catch { return false; }
 }
 
 // Remove the legacy `systray` package from all known locations.
@@ -210,10 +214,10 @@ function ensureArm64TrayBin() {
   }
 }
 
-function npmInstall(pkgs, { silent = false } = {}) {
+function npmInstall(pkgs, { silent = false, timeout = 120000 } = {}) {
   const cwd = ensureRuntimeDir();
   if (!silent) console.log("⏳ Installing system tray (first run)...");
-  const res = runNpmInstall({ cwd, pkgs, extraArgs: ["--no-save"], timeout: 120000 });
+  const res = runNpmInstall({ cwd, pkgs, timeout });
   if (!res.ok && !silent) {
     const reason = summarizeNpmError(res.stderr);
     console.warn("⚠️  System tray install failed — tray disabled");
@@ -234,9 +238,11 @@ function ensureTrayRuntime({ silent = false } = {}) {
     return { systray: false, skipped: true };
   }
 
-  let ready = hasSystray();
-  if (!ready) {
-    ready = npmInstall([`${SYSTRAY_PKG}@${SYSTRAY_VERSION}`], { silent }) && hasSystray();
+  let ready = isSystrayUsable();
+  if (!ready || installedVersion(SYSTRAY_PKG) !== SYSTRAY_VERSION) {
+    if (!ready) removeModule(SYSTRAY_PKG);
+    npmInstall([`${SYSTRAY_PKG}@${SYSTRAY_VERSION}`], { silent, timeout: ready ? UPGRADE_TIMEOUT_MS : undefined });
+    ready = isSystrayUsable();
   }
   if (ready) {
     chmodSystrayBin({ silent });
