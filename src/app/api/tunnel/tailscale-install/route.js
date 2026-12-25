@@ -5,6 +5,7 @@ import { execSync } from "child_process";
 import { installTailscale, loadState, generateShortId } from "@/lib/tunnel";
 import { getCachedPassword, loadEncryptedPassword, initDbHooks } from "@/mitm/manager";
 import { getSettings, updateSettings } from "@/lib/localDb";
+import { SSE_HEADERS } from "open-sse/utils/sseConstants.js";
 
 initDbHooks(getSettings, updateSettings);
 
@@ -63,10 +64,6 @@ export async function POST(request) {
   });
 
   return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      "Connection": "keep-alive",
-    },
+    headers: { ...SSE_HEADERS },
   });
 }

@@ -3,6 +3,7 @@ import { translateResponse, initState } from "../translator/index.js";
 import { FORMATS } from "../translator/formats.js";
 import { SKIP_PATTERNS } from "../config/runtimeConfig.js";
 import { formatSSE } from "./stream.js";
+import { SSE_HEADERS_CORS } from "./sseConstants.js";
 
 /**
  * Check for bypass patterns - return fake response without calling provider
@@ -213,12 +214,7 @@ function createStreamingResponse(sourceFormat, model, text) {
   return {
     success: true,
     response: new Response(translatedChunks.join(""), {
-      headers: {
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache",
-        "Connection": "keep-alive",
-        "Access-Control-Allow-Origin": "*"
-      }
+      headers: { ...SSE_HEADERS_CORS }
     })
   };
 }

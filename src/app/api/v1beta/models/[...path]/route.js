@@ -9,6 +9,7 @@ import { getSettings } from "@/lib/localDb";
 import { PROVIDER_MODELS } from "@/shared/constants/models";
 import { GEMINI_NATIVE_TTS_FETCH_TIMEOUT_MS } from "open-sse/config/runtimeConfig.js";
 import { initTranslators } from "open-sse/translator/index.js";
+import { SSE_HEADERS_CORS } from "open-sse/utils/sseConstants.js";
 import { getKeyAccessContext, enforceKeyAccessResolved } from "@/sse/services/keyAccess.js";
 
 let initialized = false;
@@ -209,6 +210,9 @@ function corsHeadersFrom(response) {
   headers.delete("content-length");
   headers.delete("transfer-encoding");
   headers.set("Access-Control-Allow-Origin", "*");
+  if (headers.get("content-type")?.includes("text/event-stream")) {
+    headers.set("Cache-Control", SSE_HEADERS_CORS["Cache-Control"]);
+  }
   return headers;
 }
 
@@ -514,11 +518,7 @@ function transformOpenAISSEToGeminiSSE(upstreamResponse, model) {
 
   return new Response(upstreamResponse.body.pipeThrough(transformStream), {
     status: 200,
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      "Access-Control-Allow-Origin": "*",
-    },
+    headers: { ...SSE_HEADERS_CORS },
   });
 }
 
