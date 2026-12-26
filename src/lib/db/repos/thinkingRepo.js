@@ -65,11 +65,37 @@ export function readThinking(kind, id) {
   }
 }
 
+// Every inserted payload is bounded by MAX_ITEM_BYTES. Treat every local
+// change (even unrelated writes and deletes) as a maximum-size insertion.
+// Only re-sum when this upper bound reaches the limit or another writer commits.
+function cacheUsage(db, limit) {
+  if (db.driver !== "node:sqlite" && db.driver !== "better-sqlite3") {
+    return db.get("SELECT COUNT(*) AS n, SUM(sizeBytes) AS bytes FROM thinkingCache");
+  }
+  const version = db.get("PRAGMA data_version").data_version;
+  const changes = db.get("SELECT total_changes() AS n").n;
+  const prior = db.thinkingSize;
+  const upper = prior && prior.bytes + (changes - prior.changes) * MAX_ITEM_BYTES;
+  if (prior && prior.version === version && changes >= prior.changes && upper <= limit) {
+    return { n: db.get("SELECT COUNT(*) AS n FROM thinkingCache").n, bytes: upper };
+  }
+  const usage = db.get("SELECT COUNT(*) AS n, COALESCE(SUM(sizeBytes), 0) AS bytes FROM thinkingCache");
+  db.thinkingSize = { version, changes, bytes: usage.bytes };
+  return usage;
+}
+
 function prune(db, now) {
   db.run("DELETE FROM thinkingCache WHERE expiresAt <= ?", [now]);
   const limit = db.driver === "sql.js" ? MAX_SQLJS_BYTES : MAX_BYTES;
-  const usage = db.get("SELECT COUNT(*) AS n, SUM(sizeBytes) AS bytes FROM thinkingCache");
+  const usage = cacheUsage(db, limit);
   if (usage.n <= MAX_ROWS && usage.bytes <= limit) return;
+  if (usage.bytes <= limit) {
+    // Only the row cap is exceeded: the excess is exactly the oldest rows (same order as the window below, ties by rowid).
+    db.run(`DELETE FROM thinkingCache WHERE rowid IN (
+      SELECT rowid FROM thinkingCache ORDER BY expiresAt ASC, rowid ASC LIMIT ?
+    )`, [usage.n - MAX_ROWS]);
+    return;
+  }
   db.run(`DELETE FROM thinkingCache WHERE rowid IN (
     SELECT id FROM (
       SELECT rowid AS id, ROW_NUMBER() OVER recent AS position, SUM(sizeBytes) OVER recent AS bytes
@@ -104,6 +130,7 @@ export function writeThinking(changes) {
     });
     return true;
   } catch {
+    try { delete getAdapterSync().thinkingSize; } catch {}
     warnUnavailable();
     return false;
   }

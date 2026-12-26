@@ -3,6 +3,7 @@
  */
 
 import { FORMATS } from "../translator/formats.js";
+import { formatClockTime as getTimeString } from "./clockTime.js";
 
 // Legacy per-chunk usage console line; off by default (superseded by "📊 done")
 const DEBUG_USAGE = process.env.LOG_USAGE_VERBOSE === "1";
@@ -19,11 +20,6 @@ export const COLORS = {
 
 // Buffer tokens to prevent context errors
 const BUFFER_TOKENS = 2000;
-
-// Get HH:MM:SS timestamp
-function getTimeString() {
-  return new Date().toLocaleTimeString("en-US", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
 
 /**
  * Add buffer tokens to usage to prevent context errors

@@ -60,7 +60,10 @@ export function createSSEStream(options = {}) {
     onStreamComplete = null,
     onTerminal = null,
     apiKey = null,
-    credentials = null
+    credentials = null,
+    // false: keep only the content length (for usage estimation), not the text;
+    // onStreamComplete then receives null instead of { content, thinking }.
+    collectContent = true
   } = options;
 
   let buffer = "";
@@ -130,10 +133,10 @@ export function createSSEStream(options = {}) {
     }
 
     if (onStreamComplete) {
-      onStreamComplete({
+      onStreamComplete(collectContent ? {
         content: accumulatedContent,
         thinking: accumulatedThinking
-      }, finalUsage, ttftAt);
+      } : null, finalUsage, ttftAt);
     }
   };
 
@@ -165,7 +168,8 @@ export function createSSEStream(options = {}) {
       const lines = buffer.split("\n");
       buffer = lines.pop() || "";
 
-      for (const line of lines) {
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
         const trimmed = line.trim();
         if (isDebugEnabled && trimmed) {
           sseLineCount++;
@@ -187,14 +191,15 @@ export function createSSEStream(options = {}) {
           let responsesTerminal = false;
 
           // Upstream already sent the sentinel; flush() must not append a second one.
-          if (trimmed.startsWith("data:") && trimmed.slice(5).trim() === "[DONE]") {
+          const payload = trimmed.startsWith("data:") ? trimmed.slice(5).trim() : null;
+          if (payload === "[DONE]") {
             streamDoneSent = true;
             onTerminal?.();
           }
 
-          if (trimmed.startsWith("data:") && trimmed.slice(5).trim() !== "[DONE]") {
+          if (payload !== null && payload !== "[DONE]") {
             try {
-              let parsed = JSON.parse(trimmed.slice(5).trim());
+              let parsed = JSON.parse(payload);
 
               const idFixed = fixInvalidId(parsed);
 
@@ -228,37 +233,22 @@ export function createSSEStream(options = {}) {
                 delete parsed.prompt_filter_results;
                 fieldsInjected = true;
               }
+              // Normalize all choices in one pass, including non-primary choices.
               if (parsed?.choices) {
                 for (const choice of parsed.choices) {
                   if (choice.content_filter_results !== undefined) {
                     delete choice.content_filter_results;
                     fieldsInjected = true;
                   }
-                }
-              }
-
-              // Alias lanes: expose thinking as reasoning_content (additive) before
-              // the valuable-content check, so reasoning-only chunks survive.
-              if (liftAliases && parsed?.choices) {
-                for (const choice of parsed.choices) {
-                  if (choice?.delta) {
+                  if (liftAliases && choice?.delta) {
                     const lifted = liftThinkingBlocks(liftReasoningAliases(choice.delta));
                     if (lifted !== choice.delta) {
                       choice.delta = lifted;
                       fieldsInjected = true;
                     }
                   }
-                }
-              }
-
-              // Strip empty tool_calls arrays that break AI SDK reasoning tracking.
-              // Some providers (e.g. CodeBuddy CN) include `"tool_calls": []` in
-              // every streaming delta. @ai-sdk/openai-compatible checks
-              // `delta.tool_calls != null` — an empty array passes this check,
-              // causing premature `reasoning-end` on every chunk.
-              if (parsed?.choices) {
-                for (const choice of parsed.choices) {
-                  if (choice.delta?.tool_calls && Array.isArray(choice.delta.tool_calls) && choice.delta.tool_calls.length === 0) {
+                  // Empty tool_calls prematurely ends reasoning in AI SDK clients.
+                  if (Array.isArray(choice.delta?.tool_calls) && choice.delta.tool_calls.length === 0) {
                     delete choice.delta.tool_calls;
                     fieldsInjected = true;
                   }
@@ -274,11 +264,11 @@ export function createSSEStream(options = {}) {
               const reasoning = delta?.reasoning_content;
               if (content && typeof content === "string") {
                 totalContentLength += content.length;
-                accumulatedContent += content;
+                if (collectContent) accumulatedContent += content;
               }
               if (reasoning && typeof reasoning === "string") {
                 totalContentLength += reasoning.length;
-                accumulatedThinking += reasoning;
+                if (collectContent) accumulatedThinking += reasoning;
               }
 
               const extracted = extractUsage(parsed);
@@ -321,6 +311,12 @@ export function createSSEStream(options = {}) {
             }
           }
 
+          // An already received SSE separator can travel with its data line.
+          // Never wait for the next network chunk to complete a frame.
+          if (lines[i + 1] === "") {
+            output += "\n";
+            i++;
+          }
           reqLogger?.appendConvertedChunk?.(output);
           controller.enqueue(sharedEncoder.encode(output));
           // Responses clients (codex CLI) close on response.completed instead of [DONE]
@@ -390,23 +386,23 @@ export function createSSEStream(options = {}) {
         // Claude format - content
         if (parsed.delta?.text) {
           totalContentLength += parsed.delta.text.length;
-          accumulatedContent += parsed.delta.text;
+          if (collectContent) accumulatedContent += parsed.delta.text;
         }
         // Claude format - thinking
         if (parsed.delta?.thinking) {
           totalContentLength += parsed.delta.thinking.length;
-          accumulatedThinking += parsed.delta.thinking;
+          if (collectContent) accumulatedThinking += parsed.delta.thinking;
         }
         
         // OpenAI format - content
         if (parsed.choices?.[0]?.delta?.content) {
           totalContentLength += parsed.choices[0].delta.content.length;
-          accumulatedContent += parsed.choices[0].delta.content;
+          if (collectContent) accumulatedContent += parsed.choices[0].delta.content;
         }
         // OpenAI format - reasoning
         if (parsed.choices?.[0]?.delta?.reasoning_content) {
           totalContentLength += parsed.choices[0].delta.reasoning_content.length;
-          accumulatedThinking += parsed.choices[0].delta.reasoning_content;
+          if (collectContent) accumulatedThinking += parsed.choices[0].delta.reasoning_content;
         }
         
         // Gemini format
@@ -415,10 +411,12 @@ export function createSSEStream(options = {}) {
             if (part.text && typeof part.text === "string") {
               totalContentLength += part.text.length;
               // Check if this is thinking content
-              if (part.thought === true) {
-                accumulatedThinking += part.text;
-              } else {
-                accumulatedContent += part.text;
+              if (collectContent) {
+                if (part.thought === true) {
+                  accumulatedThinking += part.text;
+                } else {
+                  accumulatedContent += part.text;
+                }
               }
             }
           }
@@ -447,7 +445,7 @@ export function createSSEStream(options = {}) {
         const translated = translateResponse(targetFormat, sourceFormat, parsed, state);
 
         // Log OpenAI intermediate chunks (if available)
-        if (translated?._openaiIntermediate) {
+        if (reqLogger?.appendOpenAIChunk && translated?._openaiIntermediate) {
           for (const item of translated._openaiIntermediate) {
             const openaiOutput = formatSSE(item, FORMATS.OPENAI);
             reqLogger?.appendOpenAIChunk?.(openaiOutput);
@@ -563,7 +561,7 @@ export function createSSEStream(options = {}) {
             if (targetFormat === FORMATS.OPENAI_RESPONSES && !parsed.type && currentOpenAIResponsesEvent) parsed.type = currentOpenAIResponsesEvent;
             const translated = translateResponse(targetFormat, sourceFormat, parsed, state);
 
-            if (translated?._openaiIntermediate) {
+            if (reqLogger?.appendOpenAIChunk && translated?._openaiIntermediate) {
               for (const item of translated._openaiIntermediate) {
                 const openaiOutput = formatSSE(item, FORMATS.OPENAI);
                 reqLogger?.appendOpenAIChunk?.(openaiOutput);
@@ -583,7 +581,7 @@ export function createSSEStream(options = {}) {
 
         const flushed = translateResponse(targetFormat, sourceFormat, null, state);
 
-        if (flushed?._openaiIntermediate) {
+        if (reqLogger?.appendOpenAIChunk && flushed?._openaiIntermediate) {
           for (const item of flushed._openaiIntermediate) {
             const openaiOutput = formatSSE(item, FORMATS.OPENAI);
             reqLogger?.appendOpenAIChunk?.(openaiOutput);
@@ -625,7 +623,7 @@ export function createSSEStream(options = {}) {
   });
 }
 
-export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, credentials = null, onTerminal = null) {
+export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, credentials = null, onTerminal = null, collectContent = true) {
   return createSSEStream({
     mode: STREAM_MODE.TRANSLATE,
     targetFormat,
@@ -640,11 +638,12 @@ export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, p
     onStreamComplete,
     onTerminal,
     apiKey,
-    credentials
+    credentials,
+    collectContent
   });
 }
 
-export function createPassthroughStreamWithLogger(provider = null, reqLogger = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, toolNameMap = null, onTerminal = null) {
+export function createPassthroughStreamWithLogger(provider = null, reqLogger = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, toolNameMap = null, onTerminal = null, collectContent = true) {
   return createSSEStream({
     mode: STREAM_MODE.PASSTHROUGH,
     provider,
@@ -655,6 +654,7 @@ export function createPassthroughStreamWithLogger(provider = null, reqLogger = n
     body,
     onStreamComplete,
     onTerminal,
-    apiKey
+    apiKey,
+    collectContent
   });
 }

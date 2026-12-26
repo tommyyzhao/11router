@@ -29,12 +29,13 @@ const VIEW_CONFIG = {
   cost:     { dataKey: "cost",     color: "#f59e0b", gradId: "gradCost",     formatter: fmtCost,     label: "Cost" },
 };
 
-export default function UsageChart({ period = "7d" }) {
+export default function UsageChart({ period = "7d", chartData }) {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState("tokens");
 
   const fetchData = useCallback(async () => {
+    if (chartData !== undefined) return;
     setLoading(true);
     try {
       const res = await fetch(`/api/usage/chart?period=${period}`);
@@ -47,14 +48,15 @@ export default function UsageChart({ period = "7d" }) {
     } finally {
       setLoading(false);
     }
-  }, [period]);
+  }, [period, chartData]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
+  const displayedData = chartData ?? data;
   const cfg = VIEW_CONFIG[viewMode];
-  const hasData = data.some((d) => (d[cfg.dataKey] || 0) > 0);
+  const hasData = displayedData.some((d) => (d[cfg.dataKey] || 0) > 0);
 
   return (
     <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
@@ -75,13 +77,13 @@ export default function UsageChart({ period = "7d" }) {
         ))}
       </div>
 
-      {loading ? (
+      {chartData === undefined && loading ? (
         <div className="h-48 flex items-center justify-center text-text-muted text-sm">Loading...</div>
       ) : !hasData ? (
         <div className="h-48 flex items-center justify-center text-text-muted text-sm">No data for this period</div>
       ) : (
         <ResponsiveContainer width="100%" height={220}>
-          <AreaChart data={data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+          <AreaChart data={displayedData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="gradTokens" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#6366f1" stopOpacity={0.25} />
@@ -141,4 +143,5 @@ export default function UsageChart({ period = "7d" }) {
 
 UsageChart.propTypes = {
   period: PropTypes.string,
+  chartData: PropTypes.array,
 };

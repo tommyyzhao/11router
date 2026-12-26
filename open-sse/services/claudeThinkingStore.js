@@ -115,11 +115,11 @@ export function prepareClaudeTurns(body, binding) {
     prefix = advance(prefix, msg.role, msg.content);
     if (!active || !prefix || msg.role !== ROLE.ASSISTANT) return msg;
     const parts = typeof msg.content === "string" ? [{ type: CLAUDE_BLOCK.TEXT, text: msg.content }] : msg.content;
+    if (textOnly && parts.some(b => isClaudeThinkingBlock(b) && b.thinking?.trim?.())) return msg;
     const ids = toolIds(parts);
     const id = turnId({ ...binding, prefix }, ids);
     const saved = readThinking(TURN, id);
     if (!saved?.blocks?.length) return msg;
-    if (textOnly && parts.some(b => isClaudeThinkingBlock(b) && b.thinking?.trim?.())) return msg;
     const content = parts.filter(b => !isClaudeThinkingBlock(b));
     const supplied = parts.filter(b => signedValue(b));
     if (supplied.some(b => !saved.blocks.some(entry => signedValue(entry.block) === signedValue(b)))) return msg;

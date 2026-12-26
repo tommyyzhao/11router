@@ -20,6 +20,8 @@ import { RESPONSES_NAMESPACES } from "./schema/blocks.js";
 // var (not let): hoisted as undefined so register() can run during circular import (no TDZ).
 var requestRegistry;
 var responseRegistry;
+var responseRegistryVersion = 0;
+const responseRoutes = new WeakMap();
 
 // Register translator
 export function register(from, to, requestFn, responseFn) {
@@ -31,6 +33,7 @@ export function register(from, to, requestFn, responseFn) {
   }
   if (responseFn) {
     responseRegistry.set(key, responseFn);
+    responseRegistryVersion++;
   }
 }
 
@@ -224,11 +227,24 @@ export function translateResponse(targetFormat, sourceFormat, chunk, state) {
   let results = [chunk];
   let openaiResults = null; // Store OpenAI intermediate results
 
+  // A stream translates many chunks using the same format pair. Resolve its
+  // route once, but invalidate it if a translator is registered later.
+  let route = state && responseRoutes.get(state);
+  if (!route || route.target !== targetFormat || route.source !== sourceFormat || route.version !== responseRegistryVersion) {
+    route = {
+      target: targetFormat, source: sourceFormat, version: responseRegistryVersion,
+      direct: responseRegistry.get(`${targetFormat}:${sourceFormat}`),
+      toOpenAI: targetFormat === FORMATS.OPENAI ? null : responseRegistry.get(`${targetFormat}:${FORMATS.OPENAI}`),
+      fromOpenAI: sourceFormat === FORMATS.OPENAI ? null : responseRegistry.get(`${FORMATS.OPENAI}:${sourceFormat}`),
+    };
+    if (state) responseRoutes.set(state, route);
+  }
+
   // Direct route: if a response translator is registered for this exact
   // target:source pair, use it instead of pivoting through OpenAI. Mirrors the
   // request-side direct route (e.g. kiro:claude — KiroExecutor already emits
   // OpenAI-shaped chunks, so this converts them straight to Claude SSE).
-  const directFn = responseRegistry.get(`${targetFormat}:${sourceFormat}`);
+  const directFn = route.direct;
   if (directFn) {
     const converted = directFn(chunk, state);
     const directResults = converted ? (Array.isArray(converted) ? converted : [converted]) : [];
@@ -237,7 +253,7 @@ export function translateResponse(targetFormat, sourceFormat, chunk, state) {
 
   // Step 1: target -> openai (if target is not openai)
   if (targetFormat !== FORMATS.OPENAI) {
-    const toOpenAI = responseRegistry.get(`${targetFormat}:${FORMATS.OPENAI}`);
+    const toOpenAI = route.toOpenAI;
     if (toOpenAI) {
       results = [];
       const converted = toOpenAI(chunk, state);
@@ -250,7 +266,7 @@ export function translateResponse(targetFormat, sourceFormat, chunk, state) {
 
   // Step 2: openai -> source (if source is not openai)
   if (sourceFormat !== FORMATS.OPENAI) {
-    const fromOpenAI = responseRegistry.get(`${FORMATS.OPENAI}:${sourceFormat}`);
+    const fromOpenAI = route.fromOpenAI;
     if (fromOpenAI) {
       const finalResults = [];
       for (const r of results) {

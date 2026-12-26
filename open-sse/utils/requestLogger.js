@@ -141,7 +141,6 @@ function createNoOpLogger() {
     logTargetRequest() {},
     logProviderResponse() {},
     appendProviderChunk() {},
-    appendOpenAIChunk() {},
     logConvertedResponse() {},
     appendConvertedChunk() {},
     logError() {}

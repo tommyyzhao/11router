@@ -248,6 +248,14 @@ export async function runMigrationOnce(adapter) {
 
   // 2. Additive sync (auto add missing columns/indexes declared in TABLES)
   syncSchemaFromTables(adapter);
+  // The singleton report covers a prefix of history. Ordinary appends leave
+  // it intact. Invalidate edits, backfills and replacements even from other apps.
+  for (const [event, id] of [["INSERT", "NEW.id"], ["UPDATE", "MIN(OLD.id, NEW.id)"], ["DELETE", "OLD.id"]]) {
+    adapter.exec(`CREATE TRIGGER IF NOT EXISTS invalidate_usage_report_${event}
+      AFTER ${event} ON usageHistory BEGIN
+        DELETE FROM usageReport WHERE throughId >= ${id};
+      END`);
+  }
 
   // Stamp the schema version we just reached so future boots skip re-backup.
   setMetaSync(adapter, "backupSchemaVersion", SCHEMA_VERSION);

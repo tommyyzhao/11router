@@ -15,6 +15,7 @@ import { responsesToolCalls } from "../../translator/index.js";
 // Responses-API providers (e.g. codex) may emit SSE without content-type + use Responses output shape
 const isResponsesProvider = (p) => PROVIDERS[p]?.format === FORMATS.OPENAI_RESPONSES;
 import { saveRequestDetail, appendRequestLog } from "@/lib/usageDb.js";
+import { isRequestDetailEnabled } from "../../utils/requestDetailGate.js";
 
 function textFromResponsesMessageItem(item) {
   if (!item?.content || !Array.isArray(item.content)) return "";
@@ -176,11 +177,11 @@ export async function handleForcedSSEToJson(options) {
 
 async function readForcedSSE({ providerResponse, sourceFormat, targetFormat, provider, model, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, customToolNames, toolNameMap, appendLog, reqTag, log }) {
 
-  const ctx = {
+  const detailContext = () => ({
     provider, model, connectionId,
     request: extractRequestConfig(body, stream),
     providerRequest: finalBody || translatedBody || null
-  };
+  });
 
   // Codex/Responses API SSE path
   // Branch on the UPSTREAM format (targetFormat = format we spoke to the provider in),
@@ -212,13 +213,15 @@ async function readForcedSSE({ providerResponse, sourceFormat, targetFormat, pro
       const { msgItem, textContent } = pickAssistantMessageForChatCompletion(jsonResponse.output);
       const totalLatency = Date.now() - requestStartTime;
 
-      saveRequestDetail(buildRequestDetail({
-        ...ctx,
-        latency: { ttft: totalLatency, total: totalLatency },
-        tokens: { prompt_tokens: inTokensForLog, completion_tokens: usage.output_tokens || 0 },
-        response: { content: textContent, thinking: null, finish_reason: jsonResponse.status || "unknown" },
-        status: "success"
-      }, { endpoint: clientRawRequest?.endpoint || null })).catch(() => {});
+      if (await isRequestDetailEnabled()) {
+        saveRequestDetail(buildRequestDetail({
+          ...detailContext(),
+          latency: { ttft: totalLatency, total: totalLatency },
+          tokens: { prompt_tokens: inTokensForLog, completion_tokens: usage.output_tokens || 0 },
+          response: { content: textContent, thinking: null, finish_reason: jsonResponse.status || "unknown" },
+          status: "success"
+        }, { endpoint: clientRawRequest?.endpoint || null })).catch(() => {});
+      }
 
       // Client is Responses API → return as-is
       if (sourceFormat === FORMATS.OPENAI_RESPONSES) {
@@ -334,17 +337,19 @@ async function readForcedSSE({ providerResponse, sourceFormat, targetFormat, pro
     if (log?.line) log.line(reqTag, "📊", formatDoneLine({ usage, latency: { total: Date.now() - requestStartTime } }));
 
     const totalLatency = Date.now() - requestStartTime;
-    saveRequestDetail(buildRequestDetail({
-      ...ctx,
-      latency: { ttft: totalLatency, total: totalLatency },
-      tokens: usage,
-      response: {
-        content: parsed.choices?.[0]?.message?.content || null,
-        thinking: parsed.choices?.[0]?.message?.reasoning_content || null,
-        finish_reason: parsed.choices?.[0]?.finish_reason || "unknown"
-      },
-      status: "success"
-    }, { endpoint: clientRawRequest?.endpoint || null })).catch(() => {});
+    if (await isRequestDetailEnabled()) {
+      saveRequestDetail(buildRequestDetail({
+        ...detailContext(),
+        latency: { ttft: totalLatency, total: totalLatency },
+        tokens: usage,
+        response: {
+          content: parsed.choices?.[0]?.message?.content || null,
+          thinking: parsed.choices?.[0]?.message?.reasoning_content || null,
+          finish_reason: parsed.choices?.[0]?.finish_reason || "unknown"
+        },
+        status: "success"
+      }, { endpoint: clientRawRequest?.endpoint || null })).catch(() => {});
+    }
 
     // Re-attach usage explicitly. This handler already HAS the correct usage — it is
     // the same object written to the usage DB, and for a cached Claude request that DB

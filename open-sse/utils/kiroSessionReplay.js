@@ -11,24 +11,21 @@ function sessionKey(connectionId, conversationId) {
   return `${connectionId || ""}:${conversationId || ""}`;
 }
 
+// Copy-on-write: caller objects are never mutated, unchanged ones are shared.
+// canonicalizeKiroConversation copies every turn afterwards, so deep-copying the
+// whole history (and its images and tool output) here as well is wasted work.
 function ensureUserMessageModelId(message, modelId) {
   if (message?.userInputMessage && !message.userInputMessage.modelId && modelId) {
-    message.userInputMessage.modelId = modelId;
+    return { ...message, userInputMessage: { ...message.userInputMessage, modelId } };
   }
   return message;
 }
 
-function ensureHistoryModelIds(history, modelId) {
-  for (const item of history || []) {
-    ensureUserMessageModelId(item, modelId);
-  }
-  return history;
-}
-
 function prefixUserMessage(message, contentPrefix, modelId) {
-  const out = clone(message) || { userInputMessage: { content: "" } };
-  if (!out.userInputMessage) out.userInputMessage = { content: "" };
-  ensureUserMessageModelId(out, modelId);
+  const out = { ...message };
+  out.userInputMessage = { ...out.userInputMessage };
+  if (!message?.userInputMessage) out.userInputMessage.content = "";
+  if (modelId && !out.userInputMessage.modelId) out.userInputMessage.modelId = modelId;
   if (contentPrefix) {
     const content = out.userInputMessage.content || "";
     out.userInputMessage.content = content
@@ -74,8 +71,8 @@ export function applyKiroSessionReplay({
 } = {}) {
   const key = sessionKey(connectionId, conversationId);
   const existing = conversationId ? sessionStartStore.get(key) : null;
-  const baseHistory = clone(history) || [];
-  const baseCurrent = clone(currentMessage) || { userInputMessage: { content: "" } };
+  const baseHistory = history?.slice() || [];
+  const baseCurrent = currentMessage || { userInputMessage: { content: "" } };
 
   if (existing && existing.modelId === modelId && existing.systemPrompt === systemPrompt) {
     existing.lastUsed = Date.now();
@@ -90,7 +87,7 @@ export function applyKiroSessionReplay({
       }
     }
     return {
-      history: ensureHistoryModelIds(baseHistory, modelId),
+      history: baseHistory.map((item) => ensureUserMessageModelId(item, modelId)),
       currentMessage: prefixUserMessage(baseCurrent, currentContentPrefix, modelId),
       replayed: true,
     };
@@ -101,7 +98,7 @@ export function applyKiroSessionReplay({
   let nextCurrent = ensureUserMessageModelId(baseCurrent, modelId);
   if (canReplaceSessionStart(baseHistory, firstUserIndex)) {
     sessionStart = prefixUserMessage(baseHistory[firstUserIndex], contentPrefix, modelId);
-    baseHistory[firstUserIndex] = clone(sessionStart);
+    baseHistory[firstUserIndex] = sessionStart;
     nextCurrent = prefixUserMessage(baseCurrent, currentContentPrefix, modelId);
   } else if (firstUserIndex >= 0) {
     sessionStart = prefixUserMessage(
@@ -109,11 +106,11 @@ export function applyKiroSessionReplay({
       contentPrefix,
       modelId
     );
-    baseHistory.unshift(clone(sessionStart));
+    baseHistory.unshift(sessionStart);
     nextCurrent = prefixUserMessage(baseCurrent, currentContentPrefix, modelId);
   } else {
     sessionStart = prefixUserMessage(baseCurrent, contentPrefix, modelId);
-    nextCurrent = clone(sessionStart);
+    nextCurrent = sessionStart;
   }
 
   if (conversationId) {
@@ -125,7 +122,7 @@ export function applyKiroSessionReplay({
   }
 
   return {
-    history: ensureHistoryModelIds(baseHistory, modelId),
+    history: baseHistory.map((item) => ensureUserMessageModelId(item, modelId)),
     currentMessage: nextCurrent,
     replayed: false,
   };

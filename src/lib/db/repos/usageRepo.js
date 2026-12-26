@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { EventEmitter } from "events";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
@@ -59,15 +60,20 @@ function addToCounter(target, key, values) {
   target[key].completionTokens += values.completionTokens || 0;
   target[key].cachedTokens += values.cachedTokens || 0;
   target[key].cost += values.cost || 0;
-  if (values.meta) Object.assign(target[key], values.meta);
+  if (values.lastUsed && (!target[key].lastUsed || values.lastUsed > target[key].lastUsed)) {
+    target[key].lastUsed = values.lastUsed;
+    if (values.meta) Object.assign(target[key], values.meta);
+  }
 }
+
+const recentDay = new WeakMap();
 
 function aggregateEntryToDay(day, entry) {
   const promptTokens = entry.tokens?.prompt_tokens || entry.tokens?.input_tokens || 0;
   const completionTokens = entry.tokens?.completion_tokens || entry.tokens?.output_tokens || 0;
   const cachedTokens = entry.tokens?.cached_tokens || entry.tokens?.cache_read_input_tokens || 0;
   const cost = entry.cost || 0;
-  const vals = { promptTokens, completionTokens, cachedTokens, cost };
+  const vals = { promptTokens, completionTokens, cachedTokens, cost, lastUsed: new Date(entry.timestamp).toISOString() };
 
   day.requests = (day.requests || 0) + 1;
   day.promptTokens = (day.promptTokens || 0) + promptTokens;
@@ -216,13 +222,31 @@ export async function getActiveRequests() {
     }
   }
 
-  const recentRequests = getRecentRequests(await getAdapter());
+  const recentRequests = await getRecentRequests(await getAdapter());
   const errorProvider = (Date.now() - lastErrorProvider.ts < ERROR_HIGHLIGHT_MS) ? lastErrorProvider.provider : "";
   return { activeRequests, recentRequests, errorProvider, pending: pendingRequests };
 }
 
 // The last 100 entries are enough for 20 deduplicated ones.
-function getRecentRequests(db, apiKey = null) {
+async function getRecentRequests(db, apiKey = null) {
+  // The key index orders by timestamp, not insertion id. Avoid sorting a
+  // busy key's entire history. For sparse keys the indexed query is cheaper.
+  if (apiKey && hasLargeHistory(db, apiKey)) {
+    const rows = [];
+    let last = db.get("SELECT MAX(id) AS id FROM usageHistory").id;
+    while (last != null) {
+      const first = last - REPORT_BATCH + 1;
+      rows.push(...db.all(
+        `SELECT timestamp, provider, model, endpoint, tokens, status FROM usageHistory
+         WHERE id BETWEEN ? AND ? AND +apiKey = ? ORDER BY id DESC LIMIT 100`,
+        [first, last, apiKey]
+      ));
+      if (rows.length >= 100) break;
+      await new Promise(resolve => setImmediate(resolve));
+      last = db.get("SELECT MAX(id) AS id FROM usageHistory WHERE id < ?", [first]).id;
+    }
+    return buildRecentRequests(rows.slice(0, 100));
+  }
   return buildRecentRequests(db.all(
     `SELECT timestamp, provider, model, endpoint, tokens, status FROM usageHistory
     ${apiKey ? "WHERE apiKey = ?" : ""} ORDER BY id DESC LIMIT 100`,
@@ -312,17 +336,22 @@ export async function saveRequestUsage(entry) {
 
       const dateKey = getLocalDateKey(entry.timestamp);
       const row = db.get(`SELECT data FROM usageDaily WHERE dateKey = ?`, [dateKey]);
-      const day = row ? parseJson(row.data, {}) : {
+      // Reuse only the exact JSON read inside this transaction. Another writer
+      // or a rollback can change it. Discard before mutating in case a write fails.
+      const cached = recentDay.get(db);
+      recentDay.delete(db);
+      const day = cached && cached.data === row?.data ? cached.day : row ? parseJson(row.data, {}) : {
         requests: 0, promptTokens: 0, completionTokens: 0, cost: 0,
         byProvider: {}, byModel: {}, byAccount: {}, byApiKey: {}, byEndpoint: {},
       };
       aggregateEntryToDay(day, entry);
-      db.run(`INSERT INTO usageDaily(dateKey, data) VALUES(?, ?) ON CONFLICT(dateKey) DO UPDATE SET data = excluded.data`, [dateKey, stringifyJson(day)]);
+      const data = stringifyJson(day);
+      db.run(`INSERT INTO usageDaily(dateKey, data) VALUES(?, ?) ON CONFLICT(dateKey) DO UPDATE SET data = excluded.data`, [dateKey, data]);
+      if (data.length <= 256 * 1024) recentDay.set(db, { data, day });
 
       // Atomic counter increment in same transaction
-      const cur = db.get(`SELECT value FROM _meta WHERE key = 'totalRequestsLifetime'`);
-      const next = (cur ? parseInt(cur.value, 10) : 0) + 1;
-      db.run(`INSERT INTO _meta(key, value) VALUES('totalRequestsLifetime', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [String(next)]);
+      db.run(`INSERT INTO _meta(key, value) VALUES('totalRequestsLifetime', '1')
+              ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1`);
       inserted = true;
     });
 
@@ -479,7 +508,79 @@ export async function getKeyUsage(period = "7d", keyId = null) {
   }));
 }
 
-export async function getUsageStats(period = "all", keyId = null) {
+const REPORT_BATCH = 4096;
+function hasLargeHistory(db, key) {
+  return !!db.get("SELECT 1 FROM usageHistory WHERE apiKey = ? LIMIT 1 OFFSET 8192", [key]);
+}
+
+// The report is derived data. Keep one bounded prefix and fold only newer
+// inserts into it. No raw key is written to the summary.
+async function groupedUsage(db, columns, group, key, period, chart) {
+  if (!key || period !== "all" || !hasLargeHistory(db, key)) {
+    return db.all(
+      `${columns} FROM usageHistory WHERE timestamp >= ? ${key ? "AND apiKey = ?" : ""} ${group}`,
+      chart ? [chart.end, chart.start, chart.start] : [usageStart(period), ...(key ? [key] : [])]
+    );
+  }
+
+  const version = db.get("PRAGMA data_version").data_version;
+  const changes = db.get("SELECT total_changes() AS n").n;
+  const keyHash = createHash("sha256").update(key).digest("hex");
+  const saved = db.get("SELECT throughId, data FROM usageReport WHERE keyHash = ?", [keyHash]);
+  const previous = saved && parseJson(saved.data, null);
+  const through = Array.isArray(previous) ? saved.throughId : null;
+  const last = db.get("SELECT MAX(id) AS id FROM usageHistory").id;
+  const groupId = row => JSON.stringify([row.provider, row.model, row.connectionId, row.endpoint]);
+  const groups = new Map();
+  if (through != null) {
+    for (const row of previous) groups.set(groupId(row), { ...row, apiKey: key });
+    if (through === last) return [...groups.values()];
+  }
+
+  // Bound each synchronous read and exclude inserts after the report started.
+  let first = through == null ? db.get("SELECT MIN(id) AS id FROM usageHistory").id
+    : db.get("SELECT MIN(id) AS id FROM usageHistory WHERE id > ?", [through]).id;
+  while (first != null && first <= last) {
+    const end = Math.min(first + REPORT_BATCH - 1, last);
+    const batch = db.all(
+      `${columns} FROM usageHistory WHERE id BETWEEN ? AND ? AND +apiKey = ? AND +timestamp >= '' ${group}`,
+      [first, end, key]
+    );
+    for (const row of batch) {
+      const id = groupId(row);
+      const prior = groups.get(id);
+      if (!prior) groups.set(id, row);
+      else {
+        for (const field of ["requests", "promptTokens", "completionTokens", "cachedTokens", "cost"]) {
+          prior[field] += row[field];
+        }
+        if (row.timestamp > prior.timestamp) prior.timestamp = row.timestamp;
+      }
+    }
+    if (end === last) break;
+    await new Promise(resolve => setImmediate(resolve));
+    first = db.get("SELECT MIN(id) AS id FROM usageHistory WHERE id > ?", [end]).id;
+  }
+  const rows = [...groups.values()];
+  if (rows.length <= 512 && last != null) {
+    const data = JSON.stringify(rows.map(({ apiKey, ...row }) => row));
+    if (data.length <= 256 * 1024) {
+      // Never publish a mixed snapshot if a writer ran while we yielded.
+      // Cache writes are optional (e.g. read-only or busy databases).
+      try {
+        db.transaction(() => {
+          if (db.get("PRAGMA data_version").data_version !== version ||
+              db.get("SELECT total_changes() AS n").n !== changes) return;
+          db.run("INSERT OR REPLACE INTO usageReport(id, keyHash, throughId, data) VALUES (1, ?, ?, ?)",
+            [keyHash, last, data]);
+        });
+      } catch { /* The next request can recompute the report. */ }
+    }
+  }
+  return rows;
+}
+
+export async function getUsageStats(period = "all", keyId = null, includeChart = false) {
   const db = await getAdapter();
 
   const [{ getProviderConnections }, { getApiKeys }, { getProviderNodes }] = await Promise.all([
@@ -521,7 +622,7 @@ export async function getUsageStats(period = "all", keyId = null) {
     last10Minutes: [],
     pending,
     activeRequests: [],
-    recentRequests: getRecentRequests(db, selected?.key),
+    recentRequests: await getRecentRequests(db, selected?.key),
     errorProvider: !selected && (Date.now() - lastErrorProvider.ts < ERROR_HIGHLIGHT_MS) ? lastErrorProvider.provider : "",
   };
 
@@ -572,6 +673,7 @@ export async function getUsageStats(period = "all", keyId = null) {
     const maxDays = periodDays[period] || null;
     const dayRows = loadDaysInRange(db, maxDays);
 
+    // Days are ascending. Legacy aggregates only know the local calendar date.
     for (const dr of dayRows) {
       const dateKey = dr.dateKey;
       const day = parseJson(dr.data, {});
@@ -602,7 +704,7 @@ export async function getUsageStats(period = "all", keyId = null) {
         stats.byModel[statsKey].completionTokens += m.completionTokens || 0;
         stats.byModel[statsKey].cachedTokens += m.cachedTokens || 0;
         stats.byModel[statsKey].cost += m.cost || 0;
-        if (dateKey > (stats.byModel[statsKey].lastUsed || "")) stats.byModel[statsKey].lastUsed = dateKey;
+        stats.byModel[statsKey].lastUsed = m.lastUsed || dateKey;
       }
 
       for (const [connId, a] of Object.entries(day.byAccount || {})) {
@@ -619,7 +721,7 @@ export async function getUsageStats(period = "all", keyId = null) {
         stats.byAccount[accountKey].completionTokens += a.completionTokens || 0;
         stats.byAccount[accountKey].cachedTokens += a.cachedTokens || 0;
         stats.byAccount[accountKey].cost += a.cost || 0;
-        if (dateKey > (stats.byAccount[accountKey].lastUsed || "")) stats.byAccount[accountKey].lastUsed = dateKey;
+        stats.byAccount[accountKey].lastUsed = a.lastUsed || dateKey;
       }
 
       for (const [akKey, ak] of Object.entries(day.byApiKey || {})) {
@@ -639,7 +741,7 @@ export async function getUsageStats(period = "all", keyId = null) {
         stats.byApiKey[akKey].completionTokens += ak.completionTokens || 0;
         stats.byApiKey[akKey].cachedTokens += ak.cachedTokens || 0;
         stats.byApiKey[akKey].cost += ak.cost || 0;
-        if (dateKey > (stats.byApiKey[akKey].lastUsed || "")) stats.byApiKey[akKey].lastUsed = dateKey;
+        stats.byApiKey[akKey].lastUsed = ak.lastUsed || dateKey;
       }
 
       for (const [epKey, ep] of Object.entries(day.byEndpoint || {})) {
@@ -655,55 +757,32 @@ export async function getUsageStats(period = "all", keyId = null) {
         stats.byEndpoint[epKey].completionTokens += ep.completionTokens || 0;
         stats.byEndpoint[epKey].cachedTokens += ep.cachedTokens || 0;
         stats.byEndpoint[epKey].cost += ep.cost || 0;
-        if (dateKey > (stats.byEndpoint[epKey].lastUsed || "")) stats.byEndpoint[epKey].lastUsed = dateKey;
+        stats.byEndpoint[epKey].lastUsed = ep.lastUsed || dateKey;
       }
     }
 
-    // Overlay precise lastUsed timestamps from history.
-    // ponytail: overlay scans only a recent window; entries older than that keep
-    // day-level lastUsed from usageDaily. Upgrade to a materialized per-key
-    // MAX(timestamp) table if exact old timestamps ever matter.
-    const OVERLAY_WINDOW_MS = 2 * 86400000;
-    const overlayCutoff = Math.max(
-      maxDays ? Date.now() - maxDays * 86400000 : 0,
-      Date.now() - OVERLAY_WINDOW_MS
-    );
-    const histRows = db.all(
-      `SELECT timestamp, provider, model, connectionId, apiKey, endpoint FROM usageHistory WHERE timestamp >= ?`,
-      [new Date(overlayCutoff).toISOString()]
-    );
-    for (const e of histRows) {
-      const ts = e.timestamp;
-      const modelKey = e.provider ? `${e.model} (${e.provider})` : e.model;
-      if (stats.byModel[modelKey] && new Date(ts) > new Date(stats.byModel[modelKey].lastUsed)) stats.byModel[modelKey].lastUsed = ts;
-
-      if (e.connectionId) {
-        const accountName = connectionMap[e.connectionId] || `Account ${e.connectionId.slice(0, 8)}...`;
-        const accountKey = `${e.model} (${e.provider} - ${accountName})`;
-        if (stats.byAccount[accountKey] && new Date(ts) > new Date(stats.byAccount[accountKey].lastUsed)) stats.byAccount[accountKey].lastUsed = ts;
-      }
-
-      const apiKeyKey = (e.apiKey && typeof e.apiKey === "string")
-        ? `${e.apiKey}|${e.model}|${e.provider || "unknown"}`
-        : "local-no-key";
-      if (stats.byApiKey[apiKeyKey] && new Date(ts) > new Date(stats.byApiKey[apiKeyKey].lastUsed)) stats.byApiKey[apiKeyKey].lastUsed = ts;
-
-      const endpoint = e.endpoint || "Unknown";
-      const endpointKey = `${endpoint}|${e.model}|${e.provider || "unknown"}`;
-      if (stats.byEndpoint[endpointKey] && new Date(ts) > new Date(stats.byEndpoint[endpointKey].lastUsed)) stats.byEndpoint[endpointKey].lastUsed = ts;
-    }
   } else {
     // Daily totals do not preserve the connection and endpoint for each key.
-    const filtered = db.all(
-      `SELECT timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, tokens FROM usageHistory WHERE timestamp >= ? ${selected ? "AND apiKey = ?" : ""}`,
-      [usageStart(period), ...keyParams]
-    );
+    // Aggregate equal dimensions in SQLite so memory scales with distinct groups,
+    // not the number of requests. Invalid legacy token JSON behaves like {}.
+    const tokenJson = "CASE WHEN json_valid(tokens) THEN tokens ELSE '{}' END";
+    const value = (field) => `json_extract(${tokenJson}, '$.${field}')`;
+    const chart = includeChart && !selected ? hourlyChart(period, now.getTime()) : null;
+    if (chart) stats.chartData = chart.buckets;
+    const columns =
+      `SELECT MAX(timestamp) AS timestamp, provider, model, connectionId, apiKey, endpoint,
+              ${chart ? HOUR_COLUMNS + "," : ""}
+              COUNT(*) AS requests,
+              SUM(COALESCE(NULLIF(${value("prompt_tokens")}, 0), NULLIF(${value("input_tokens")}, 0), promptTokens, 0)) AS promptTokens,
+              SUM(COALESCE(NULLIF(${value("completion_tokens")}, 0), NULLIF(${value("output_tokens")}, 0), completionTokens, 0)) AS completionTokens,
+              SUM(COALESCE(NULLIF(${value("cached_tokens")}, 0), NULLIF(${value("cache_read_input_tokens")}, 0), 0)) AS cachedTokens,
+              SUM(COALESCE(cost, 0)) AS cost`;
+    const group = `GROUP BY provider, model, connectionId, apiKey, endpoint${chart ? ", bucket" : ""}`;
+    const rows = await groupedUsage(db, columns, group, selected?.key, period, chart);
 
-    for (const r of filtered) {
-      const tokens = parseJson(r.tokens, {}) || {};
-      const promptTokens = tokens.prompt_tokens || tokens.input_tokens || r.promptTokens || 0;
-      const completionTokens = tokens.completion_tokens || tokens.output_tokens || r.completionTokens || 0;
-      const cachedTokens = tokens.cached_tokens || tokens.cache_read_input_tokens || 0;
+    for (const r of rows) {
+      if (chart) addHour(chart.buckets, r);
+      const { promptTokens, completionTokens, cachedTokens } = r;
       const entryCost = r.cost || 0;
       const providerDisplayName = providerNodeNameMap[r.provider] || r.provider;
 
@@ -713,7 +792,7 @@ export async function getUsageStats(period = "all", keyId = null) {
       stats.totalCost += entryCost;
 
       if (!stats.byProvider[r.provider]) stats.byProvider[r.provider] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 };
-      stats.byProvider[r.provider].requests++;
+      stats.byProvider[r.provider].requests += r.requests;
       stats.byProvider[r.provider].promptTokens += promptTokens;
       stats.byProvider[r.provider].completionTokens += completionTokens;
       stats.byProvider[r.provider].cachedTokens += cachedTokens;
@@ -723,7 +802,7 @@ export async function getUsageStats(period = "all", keyId = null) {
       if (!stats.byModel[modelKey]) {
         stats.byModel[modelKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, lastUsed: r.timestamp };
       }
-      stats.byModel[modelKey].requests++;
+      stats.byModel[modelKey].requests += r.requests;
       stats.byModel[modelKey].promptTokens += promptTokens;
       stats.byModel[modelKey].completionTokens += completionTokens;
       stats.byModel[modelKey].cachedTokens += cachedTokens;
@@ -736,7 +815,7 @@ export async function getUsageStats(period = "all", keyId = null) {
         if (!stats.byAccount[accountKey]) {
           stats.byAccount[accountKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, connectionId: r.connectionId, accountName, lastUsed: r.timestamp };
         }
-        stats.byAccount[accountKey].requests++;
+        stats.byAccount[accountKey].requests += r.requests;
         stats.byAccount[accountKey].promptTokens += promptTokens;
         stats.byAccount[accountKey].completionTokens += completionTokens;
         stats.byAccount[accountKey].cachedTokens += cachedTokens;
@@ -755,14 +834,14 @@ export async function getUsageStats(period = "all", keyId = null) {
           stats.byApiKey[akKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked, keyName, apiKeyKey: apiKeyMasked, lastUsed: r.timestamp };
         }
         const ake = stats.byApiKey[akKey];
-        ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
+        ake.requests += r.requests; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
         if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
       } else {
         if (!stats.byApiKey["local-no-key"]) {
           stats.byApiKey["local-no-key"] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, rawModel: r.model, provider: providerDisplayName, apiKeyMasked: null, keyName: "Local (No API Key)", apiKeyKey: "local-no-key", lastUsed: r.timestamp };
         }
         const ake = stats.byApiKey["local-no-key"];
-        ake.requests++; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
+        ake.requests += r.requests; ake.promptTokens += promptTokens; ake.completionTokens += completionTokens; ake.cachedTokens += cachedTokens; ake.cost += entryCost;
         if (new Date(r.timestamp) > new Date(ake.lastUsed)) ake.lastUsed = r.timestamp;
       }
 
@@ -772,7 +851,7 @@ export async function getUsageStats(period = "all", keyId = null) {
         stats.byEndpoint[epKey] = { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0, endpoint, rawModel: r.model, provider: providerDisplayName, lastUsed: r.timestamp };
       }
       const epe = stats.byEndpoint[epKey];
-      epe.requests++; epe.promptTokens += promptTokens; epe.completionTokens += completionTokens; epe.cachedTokens += cachedTokens; epe.cost += entryCost;
+      epe.requests += r.requests; epe.promptTokens += promptTokens; epe.completionTokens += completionTokens; epe.cachedTokens += cachedTokens; epe.cost += entryCost;
       if (new Date(r.timestamp) > new Date(epe.lastUsed)) epe.lastUsed = r.timestamp;
     }
   }
@@ -781,57 +860,46 @@ export async function getUsageStats(period = "all", keyId = null) {
   return stats;
 }
 
+// Round to milliseconds before dividing. SQLite Julian days can place an
+// exact hour just below the boundary. The rolling window includes its endpoint.
+const HOUR_COLUMNS = `CASE WHEN timestamp <= ? THEN
+  MIN(23, CAST(ROUND((julianday(timestamp) - julianday(?)) * 86400000) / 3600000 AS INTEGER))
+  END AS bucket, SUM(COALESCE(promptTokens, 0) + COALESCE(completionTokens, 0)) AS chartTokens`;
+
+function hourlyChart(period, now) {
+  const start = period === "today" ? new Date(now).setHours(0, 0, 0, 0) : now - 86400000;
+  const end = period === "today" ? start + 86400000 - 1 : now;
+  const format = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return {
+    start: new Date(start).toISOString(),
+    end: new Date(end).toISOString(),
+    buckets: Array.from({ length: 24 }, (_, i) => ({
+      label: format.format(start + i * 3600000), tokens: 0, cost: 0, requests: 0,
+    })),
+  };
+}
+
+function addHour(buckets, row) {
+  const bucket = buckets[row.bucket];
+  if (!bucket) return;
+  bucket.requests += row.requests;
+  bucket.tokens += row.chartTokens;
+  bucket.cost += row.cost;
+}
+
 export async function getChartData(period = "7d") {
   const db = await getAdapter();
   const now = Date.now();
 
-  if (period === "today") {
-    const bucketCount = 24;
-    const bucketMs = 3600000;
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    const startTime = startOfDay.getTime();
-    const endTime = startTime + bucketCount * bucketMs;
-    const labelFn = (ts) => new Date(ts).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-    const buckets = Array.from({ length: bucketCount }, (_, i) => ({ label: labelFn(startTime + i * bucketMs), tokens: 0, cost: 0, requests: 0 }));
-
+  if (period === "today" || period === "24h") {
+    const chart = hourlyChart(period, now);
     const rows = db.all(
-      `SELECT timestamp, promptTokens, completionTokens, cost FROM usageHistory WHERE timestamp >= ?`,
-      [new Date(startTime).toISOString()]
+      `SELECT ${HOUR_COLUMNS}, COUNT(*) AS requests, SUM(COALESCE(cost, 0)) AS cost
+       FROM usageHistory WHERE timestamp >= ? AND timestamp <= ? GROUP BY bucket`,
+      [chart.end, chart.start, chart.start, chart.end]
     );
-    for (const r of rows) {
-      const t = new Date(r.timestamp).getTime();
-      if (t < startTime || t >= endTime) continue;
-      const idx = Math.floor((t - startTime) / bucketMs);
-      if (idx >= 0 && idx < bucketCount) {
-        buckets[idx].tokens += (r.promptTokens || 0) + (r.completionTokens || 0);
-        buckets[idx].cost += r.cost || 0;
-        buckets[idx].requests += 1;
-      }
-    }
-    return buckets;
-  }
-
-  if (period === "24h") {
-    const bucketCount = 24;
-    const bucketMs = 3600000;
-    const labelFn = (ts) => new Date(ts).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-    const startTime = now - bucketCount * bucketMs;
-    const buckets = Array.from({ length: bucketCount }, (_, i) => ({ label: labelFn(startTime + i * bucketMs), tokens: 0, cost: 0, requests: 0 }));
-
-    const rows = db.all(
-      `SELECT timestamp, promptTokens, completionTokens, cost FROM usageHistory WHERE timestamp >= ?`,
-      [new Date(startTime).toISOString()]
-    );
-    for (const r of rows) {
-      const t = new Date(r.timestamp).getTime();
-      if (t < startTime || t > now) continue;
-      const idx = Math.min(Math.floor((t - startTime) / bucketMs), bucketCount - 1);
-      buckets[idx].tokens += (r.promptTokens || 0) + (r.completionTokens || 0);
-      buckets[idx].cost += r.cost || 0;
-      buckets[idx].requests += 1;
-    }
-    return buckets;
+    for (const row of rows) addHour(chart.buckets, row);
+    return chart.buckets;
   }
 
   const labelFn = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });

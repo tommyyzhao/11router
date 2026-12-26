@@ -2,8 +2,9 @@
 // Fail-open everywhere: tick errors and per-connection failures never kill the interval.
 
 import * as log from "../utils/logger.js";
-import { getRefreshLeadMs } from "open-sse/services/tokenRefresh.js";
-import { getCredentialExpiryMs } from "open-sse/services/oauthCredentialManager.js";
+// Leaf module on purpose: importing tokenRefresh.js / oauthCredentialManager.js here would
+// load the whole refresh-handler stack at boot, although this scheduler only reads timing.
+import { getRefreshLeadMs, getCredentialExpiryMs } from "open-sse/services/refreshTiming.js";
 
 /** Refresh when expiry is within 15 minutes (or the provider on-request lead, whichever larger). */
 export const BACKGROUND_REFRESH_LEAD_MS = 15 * 60 * 1000;

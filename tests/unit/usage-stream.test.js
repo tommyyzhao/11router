@@ -8,7 +8,7 @@ let tempDir, db, GET, queries, open;
 beforeEach(async () => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "9router-usage-stream-"));
   vi.stubEnv("DATA_DIR", tempDir);
-  for (const name of ["_dbAdapter", "_statsEmitter", "_pendingRequests", "_pendingGroups", "_lastErrorProvider"]) vi.stubGlobal(name, undefined);
+  for (const name of ["_dbAdapter", "_statsEmitter", "_statsEmitTimers", "_pendingRequests", "_pendingGroups", "_lastErrorProvider"]) vi.stubGlobal(name, undefined);
   vi.resetModules();
   db = await import("@/lib/db/index.js");
   ({ GET } = await import("@/app/api/usage/stream/route.js"));
@@ -25,6 +25,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  for (const timer of Object.values(global._statsEmitTimers || {})) clearTimeout(timer);
   for (const client of open) client.abort();
   global._dbAdapter?.instance?.close?.();
   vi.unstubAllGlobals();
@@ -96,7 +97,7 @@ it("pushes pending and error changes and skips a frame that repeats the last one
 
 it("gives every tab the recent requests when all reconnect at once", async () => {
   await save(1);
-  const clients = await Promise.all(Array.from({ length: 5 }, connect));
+  const clients = await Promise.all(Array.from({ length: 5 }, () => connect()));
   for (const client of clients) expect(client.data()[0].recentRequests.map((r) => r.model)).toEqual(["m1"]);
 });
 
@@ -122,4 +123,60 @@ it("removes its listeners when the client disconnects", async () => {
   client.abort();
   await client.done;
   expect(counts()).toEqual([0, 0, 0]);
+});
+
+it("shares one recent-history read across tabs per update", async () => {
+  const clients = await Promise.all(Array.from({ length: 5 }, () => connect()));
+  for (const i of [1, 2]) {
+    await save(i);
+    queries.length = 0;
+    db.statsEmitter.emit("update");
+    await vi.waitFor(() => {
+      for (const c of clients) expect(c.data().at(-1).recentRequests[0]?.model).toBe("m" + i);
+    });
+    expect(queries.filter(q => q.sql.includes("ORDER BY id DESC LIMIT 100"))).toHaveLength(1);
+  }
+});
+
+it("keeps the latest time on out-of-order writes without a history overlay", async () => {
+  const latest = new Date().toISOString();
+  await save(1, { timestamp: latest });
+  await save(1, { timestamp: new Date(Date.parse(latest) - 1000).toISOString() });
+  queries.length = 0;
+  const stats = await db.getUsageStats("all");
+  for (const group of [stats.byModel, stats.byAccount, stats.byApiKey, stats.byEndpoint]) {
+    expect(Object.values(group)[0].lastUsed).toBe(latest);
+  }
+  expect(queries.some(q => q.sql.includes("apiKey, endpoint FROM usageHistory"))).toBe(false);
+});
+
+it.each(["today", "24h"])("returns %s chart and stats from one grouped history scan", async period => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date(2026, 5, 15, 13, 14, 15, 123));
+    const start = period === "today" ? new Date().setHours(0,0,0,0) : Date.now() - 86400000;
+    for (const [i, offset] of [0, 3599999, 3600000, 7200000, 7200001].entries()) {
+      await save(i, { timestamp: new Date(start + offset).toISOString() });
+    }
+    queries.length = 0;
+    const stats = await db.getUsageStats(period, null, true);
+    expect(queries.filter(q => q.sql.includes("GROUP BY"))).toHaveLength(1);
+    expect(stats.chartData.slice(0, 3).map(b => b.requests)).toEqual([2, 1, 2]);
+    expect(stats.chartData).toEqual(await db.getChartData(period));
+    expect(stats.totalRequests).toBe(5);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("respects external daily total changes between completed requests", async () => {
+  const timestamp = "2026-11-01T12:00:00Z";
+  const adapter = global._dbAdapter.instance;
+  const read = () => JSON.parse(adapter.get("SELECT data FROM usageDaily").data);
+  await save(1, { timestamp });
+  await save(2, { timestamp });
+  expect(read().requests).toBe(2);
+  adapter.run("UPDATE usageDaily SET data = ?", [JSON.stringify({ ...read(), requests: 50 })]);
+  await save(3, { timestamp });
+  expect(read()).toMatchObject({ requests: 51, promptTokens: 36 });
 });

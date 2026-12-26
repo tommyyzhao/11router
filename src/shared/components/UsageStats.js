@@ -382,18 +382,21 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       setFetching(true);
     }
 
-    fetch(`/api/usage/stats?period=${period}`)
+    const controller = new AbortController();
+    fetch(`/api/usage/stats?period=${period}`, { signal: controller.signal })
       .then((r) => r.ok ? r.json() : null)
       .then((data) => {
-        if (data) {
-          setPeriodStats(data);
+        if (data && !controller.signal.aborted) {
+          setPeriodStats({ ...data, period });
         }
       })
       .catch(() => {})
       .finally(() => {
+        if (controller.signal.aborted) return;
         setLoading(false);
         setFetching(false);
       });
+    return () => controller.abort();
   }, [period]);
 
   // Keep live activity independent of slower period requests.
@@ -680,7 +683,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       {loading && !providers.length ? spinner : livePanel}
 
       {/* Token / Cost chart - sync period */}
-      {loading ? spinner : <MemoUsageChart period={period} />}
+      {loading ? spinner : <MemoUsageChart period={stats.period} chartData={stats.chartData} />}
 
       {/* Provider and model breakdown charts */}
       {!loading && (stats.byProvider || stats.byModel) && (

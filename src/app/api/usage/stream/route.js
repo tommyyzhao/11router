@@ -4,6 +4,17 @@ import { SSE_HEADERS } from "open-sse/utils/sseConstants.js";
 
 export const dynamic = "force-dynamic";
 
+// EventEmitter invokes every tab synchronously. Share just that turn's work,
+// including serialization, without caching stale results across events.
+let liveFrame;
+function sharedLiveFrame() {
+  if (!liveFrame) {
+    liveFrame = getActiveRequests().then(live => `data: ${JSON.stringify(live)}\n\n`);
+    queueMicrotask(() => { liveFrame = null; });
+  }
+  return liveFrame;
+}
+
 export async function GET(request) {
   // Opt-in compatibility snapshot: ?period=<period> adds one getUsageStats()
   // result to the first frame only. Later frames stay live-only.
@@ -56,14 +67,16 @@ export async function GET(request) {
       state.send = async () => {
         if (state.closed) return;
         try {
-          const live = await getActiveRequests();
-          let payload = live;
+          let frame;
           if (state.totals) {
             const { period, keyId } = state.totals;
             state.totals = null;
-            payload = { ...(await getUsageStats(period, keyId)), ...live };
+            const live = await getActiveRequests();
+            const payload = { ...(await getUsageStats(period, keyId)), ...live };
+            frame = `data: ${JSON.stringify(payload)}\n\n`;
+          } else {
+            frame = await sharedLiveFrame();
           }
-          const frame = `data: ${JSON.stringify(payload)}\n\n`;
           // One finished request fires both "pending" and "update".
           if (state.closed || frame === state.lastFrame) return;
           state.lastFrame = frame;

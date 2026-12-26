@@ -8,7 +8,7 @@ export async function GET(request) {
     const { period, keyId, error } = parseUsageQuery(request);
     if (error) return Response.json({ error }, { status: 400 });
 
-    const result = await getUsageStats(period, keyId);
+    const result = await getUsageStats(period, keyId, true);
     if (result === null) {
       return Response.json({ error: "Unknown keyId" }, { status: 404 });
     }
