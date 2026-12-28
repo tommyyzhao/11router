@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { completion, handleMuseLocal, localPeer, readAgentEvents } from "../../src/sse/handlers/museLocal.js";
+import { completion, handleMuseLocal, localPeer, piTask, readAgentEvents } from "../../src/sse/handlers/museLocal.js";
 
 const peer = { "x-9r-real-ip": "127.0.0.1", "x-9r-peer-token": "test" };
 const request = headers => new Request("http://localhost/v1/chat/completions", { headers });
@@ -43,5 +43,18 @@ test("only advertised functions with object arguments are returned to Pi", async
   for (const args of ["null","[1]","invalid"]) {
     output.calls[0].arguments = args;
     assert.throws(() => completion(chat, output));
+  }
+});
+
+test("the tool summary follows Pi's current selection even after a read-only turn", () => {
+  const messages = [{ role: "assistant", content: "I cannot run shell commands here" }];
+  for (const selection of [[], ["read"], ["bash", "edit", "write", "read"]]) {
+    const tools = selection.map(name => ({ type: "function", function: { name } }));
+    const task = piTask({ messages, tools });
+    const summary = task.split("\n").find(line => line.startsWith("Available Pi workspace tools:"));
+    for (const name of ["read", "bash", "edit", "write"]) {
+      assert.equal(summary.includes(name), selection.includes(name));
+    }
+    assert.deepEqual(JSON.parse(task.split("\n").at(-1)), { messages, tools });
   }
 });
