@@ -445,6 +445,9 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
       lastHeaders = upstreamResponseHeaders(result.response?.headers);
       continue;
     }
+    // This client cannot use the subscription. Preserve the 403 without a model lock.
+    if (provider === "muse" && result.code === "client_attestation_denied") return result.response;
+
     // A request-scoped Claude failure (model-level 429, entitlement refusal,
     // transport error) belongs to this request. Rotating accounts or cooling
     // the credential down would evict a healthy connection.

@@ -15,7 +15,7 @@ vi.mock("@/lib/localDb", async (importOriginal) => ({
   getProxyPools: async () => [],
 }));
 vi.mock("../../src/sse/services/model.js", () => ({
-  getModelInfo: async () => ({ provider: "openai-compatible-chat-t", model: "m" }),
+  getModelInfo: async () => ({ provider: fx.conns[0]?.provider ?? PROVIDER, model: "m" }),
   getComboModels: async () => null,
 }));
 vi.mock("../../src/sse/services/keyAccess.js", () => ({
@@ -74,6 +74,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("one bad account", () => {
+  it("returns a Muse client denial once without locking the model", async () => {
+    accounts(1);
+    fx.conns[0].provider = "muse";
+    fx.upstream = async () => Response.json({
+      error: { code: "client_attestation_denied", message: "Muse Code client only", type: "permission_error" },
+    }, { status: 403 });
+    expect(await chat()).toBe(403);
+    expect(sentTo()).toEqual([0]);
+    expect(locked()).toEqual([]);
+    expect(fx.conns[0].testStatus).toBe("active");
+  });
+
   it.each([502, 503, 504, "network"])("moves on from %s without sleeping, and locks only that account at the third time in a row", async (kind) => {
     fx.upstream = (a) => a === 0 && (kind === "network" ? new Error("connect ECONNREFUSED") : kind);
     expect(await chat()).toBe(200);

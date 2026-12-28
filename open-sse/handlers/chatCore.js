@@ -500,8 +500,10 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
     return createErrorResult(HTTP_STATUS.BAD_GATEWAY, errMsg);
   }
 
-  // Handle 401/403 - try token refresh (skip for noAuth providers)
-  if (!executor.noAuth && (providerResponse.status === HTTP_STATUS.UNAUTHORIZED || providerResponse.status === HTTP_STATUS.FORBIDDEN)) {
+  // Muse has no refresh token. Parse its permission errors structurally so a
+  // client restriction never looks like quota exhaustion or a temporary outage.
+  const museForbidden = provider === "muse" && providerResponse.status === HTTP_STATUS.FORBIDDEN;
+  if (!museForbidden && !executor.noAuth && (providerResponse.status === HTTP_STATUS.UNAUTHORIZED || providerResponse.status === HTTP_STATUS.FORBIDDEN)) {
     try {
       // Mutate credentials after each successful refresh: rotating refresh_token
       // providers (xAI/grok-cli) issue a new RT on every refresh; without this,
@@ -553,7 +555,7 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
 
   // Provider returned error
   if (!providerResponse.ok) {
-    const { statusCode, message, resetsAtMs } = await parseUpstreamError(providerResponse, executor)
+    const { statusCode, message, resetsAtMs, code } = await parseUpstreamError(providerResponse, museForbidden ? null : executor)
       .finally(() => pending?.finish(true));
     appendRequestLog({ model, provider, connectionId, status: `FAILED ${statusCode}` }).catch(() => { });
     if (await isRequestDetailEnabled()) {
@@ -575,6 +577,9 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
       log.errorLine(reqTag, "✗", `ERROR ${statusCode} · ${provider}/${model} · ${Date.now() - requestStartTime}ms${urlStr}\n    ${errMsg}`);
     }
     reqLogger.logError(new Error(message), finalBody || translatedBody);
+    if (museForbidden && code === "client_attestation_denied") {
+      return createErrorResult(statusCode, errMsg, undefined, null, { code, type: "permission_error" });
+    }
     return createErrorResult(statusCode, errMsg, resetsAtMs, upstreamResponseHeaders(providerResponse.headers));
   }
 

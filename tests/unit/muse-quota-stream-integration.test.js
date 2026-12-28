@@ -50,3 +50,20 @@ it("Responses client cancellation retains only a bounded terminal trailer drain"
   expect(vi.getTimerCount()).toBe(0);
   vi.useRealTimers();
 });
+
+it("preserves a Muse client restriction as a non-retryable permission error", async () => {
+  const error = { code: "client_attestation_denied", type: "permission_error", message: "Muse Code client only" };
+  mocks.execute.mockResolvedValueOnce({
+    response: Response.json({ error }, { status: 403, headers: { "retry-after": "120" } }),
+    url: "https://api.meta.ai/v1/responses", headers: {},
+  });
+  const result = await handleChatCore({
+    body: { input: "hi", stream: true }, modelInfo: { provider: "muse", model: "muse-wonder-1.0-contributor" },
+    credentials: { accessToken: "synthetic" }, connectionId: "account", sourceFormatOverride: "openai-responses",
+    log: { debug() {}, info() {}, warn() {} },
+  });
+  expect(result.code).toBe(error.code);
+  expect(result.response.status).toBe(403);
+  expect(result.response.headers.has("retry-after")).toBe(false);
+  expect(await result.response.json()).toEqual({ error: { ...error, message: "[403]: Muse Code client only" } });
+});
