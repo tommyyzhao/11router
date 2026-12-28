@@ -67,17 +67,12 @@ const OAUTH_TEST_CONFIG = {
     refreshable: true,
   },
   "google-ai-plan": {
-    // Plan quota lookup: proves the per-user quota grant without spending the allowance
-    url: "https://generativelanguage.googleapis.com/v1alpha/models/gemini-4-hydrogen:getUsagePerUserQuota",
+    // Account-level plan quota lookup: proves the per-user quota grant without spending the allowance
+    url: "https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota",
     method: "GET",
     authHeader: "Authorization",
     authPrefix: "Bearer ",
     extraHeaders: { Accept: "application/json", "User-Agent": GOOGLE_AI_PLAN_USER_AGENT },
-    // A model outside the account's plan answers 400 "not supported for
-    // per-user quota" — it still proves the token authenticated, so don't mark
-    // the whole connection failed when Hydrogen isn't offered.
-    acceptStatuses: [400],
-    acceptBodyPattern: /not supported for per-user quota|aren't supported for this request|isn't supported for this request/i,
     refreshable: true,
   },
   github: {

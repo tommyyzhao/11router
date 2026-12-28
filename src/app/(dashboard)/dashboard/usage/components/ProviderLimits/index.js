@@ -1369,6 +1369,58 @@ export default function ProviderLimits() {
                     {googlePlanSummary(rawQuotas, quota.raw?.monthlyLimitReportedAt)}
                   </p>
                 )}
+                {conn.provider === "google-ai-plan" && !isLoading && !error && Array.isArray(quota?.raw?.modelUsages) && quota.raw.modelUsages.length > 0 && (() => {
+                  const palette = [
+                    "bg-blue-500",
+                    "bg-indigo-500",
+                    "bg-amber-500",
+                    "bg-emerald-500",
+                    "bg-rose-500",
+                    "bg-slate-400",
+                  ];
+                  const models = quota.raw.modelUsages;
+                  const totalShare = Math.max(100, models.reduce((sum, m) => sum + (Number(m.usedPercentage) || 0), 0));
+                  return (
+                    <div className="mb-2 rounded-lg border border-black/5 bg-black/[0.02] px-2.5 py-2 dark:border-white/5 dark:bg-white/[0.03]">
+                      <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] font-medium text-text-muted">
+                        <span>Share of used allowance by model</span>
+                      </div>
+                      <div
+                        role="img"
+                        aria-label="Share of used allowance by model"
+                        className="flex h-2 w-full gap-px overflow-hidden rounded-full bg-black/10 dark:bg-white/10"
+                      >
+                        {models.map((model, idx) => {
+                          const share = Number(model.usedPercentage) || 0;
+                          if (share <= 0) return null;
+                          return (
+                            <div
+                              key={model.modelId}
+                              title={`${model.name}: ${share}% of used allowance`}
+                              className={`h-full transition-all duration-300 ${palette[idx % palette.length]}`}
+                              style={{ width: `${(share / totalShare) * 100}%` }}
+                            />
+                          );
+                        })}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px]">
+                        {models.map((model, idx) => {
+                          const share = Number(model.usedPercentage) || 0;
+                          return (
+                            <span
+                              key={model.modelId}
+                              className={`inline-flex items-center gap-1 tabular-nums ${share > 0 ? "text-text-secondary" : "text-text-muted/60"}`}
+                            >
+                              <span className={`inline-block h-1.5 w-1.5 rounded-full ${palette[idx % palette.length]} ${share > 0 ? "" : "opacity-40"}`} />
+                              <span>{model.name}</span>
+                              <span className="font-medium text-text-primary">{share}%</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {isLoading ? (
                   <div className="text-center py-5 text-text-muted">
                     <span className="material-symbols-outlined text-[28px] animate-spin">

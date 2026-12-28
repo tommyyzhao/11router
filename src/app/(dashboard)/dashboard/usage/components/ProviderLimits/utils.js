@@ -894,8 +894,8 @@ export function parseQuotaData(provider, data) {
         break;
 
       case "google-ai-plan":
-        // Upstream % rows (getUsagePerUserQuota) plus local-spend count rows
-        // (unlimited) when Google answers `{}` for the account.
+        // Account-level % row (getUsagePerUserQuota) plus local-spend count rows
+        // (unlimited) for requests served via 9router.
         if (data.quotas) {
           Object.entries(data.quotas).forEach(([name, quota]) => {
             normalizedQuotas.push({
@@ -906,6 +906,7 @@ export function parseQuotaData(provider, data) {
               resetAt: quota.resetAt || null,
               remainingPercentage: quota.remainingPercentage,
               unlimited: quota.unlimited,
+              unit: quota.unit || null,
             });
           });
         }
@@ -971,12 +972,24 @@ export function parseQuotaData(provider, data) {
 }
 
 export function googlePlanSummary(rows, reportedAt) {
-  const resets = new Set(rows.filter(row => !row.localUsage && row.resetAt)
-    .map(row => Date.parse(row.resetAt)).filter(time => time > Date.now()));
-  const format = time => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const reset = resets.size === 1 ? `Resets ${format([...resets][0])}`
-    : resets.size ? "See model reset times below" : "Reset date unavailable";
+  const upstreamRows = rows.filter((row) => !row.localUsage);
+  const resets = new Set(
+    upstreamRows
+      .filter((row) => row.resetAt)
+      .map((row) => Date.parse(row.resetAt))
+      .filter((time) => time > Date.now()),
+  );
+  const format = (time) => new Date(time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const reset = resets.size === 1
+    ? `Resets ${format([...resets][0])}`
+    : resets.size
+      ? "See model reset times below"
+      : "Reset date unavailable";
   const status = reportedAt && Number.isFinite(Date.parse(reportedAt))
-    ? `Google reported the limit reached on ${format(reportedAt)}. ` : "";
-  return `${status}Shared monthly allowance · ${reset}`;
+    ? `Google reported the limit reached on ${format(reportedAt)}. `
+    : "";
+  const monthly = upstreamRows.length === 1 && typeof upstreamRows[0].remainingPercentage === "number"
+    ? `${upstreamRows[0].remainingPercentage}% remaining · `
+    : "";
+  return `${status}Shared monthly allowance · ${monthly}${reset}`;
 }
