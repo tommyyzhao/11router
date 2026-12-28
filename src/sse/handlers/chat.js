@@ -161,6 +161,13 @@ export async function handleChat(request, clientRawRequest = null) {
     body.model = modelStr;
   }
 
+  if (typeof modelStr === "string" && modelStr.startsWith("muse-local/")) {
+    if (!apiKey || (!settings.requireApiKey && !await isValidApiKey(apiKey)))
+      return errorResponse(HTTP_STATUS.UNAUTHORIZED, "Local Muse Code requires a valid gateway key");
+    const { handleMuseLocal } = await import("./museLocal.js");
+    return handleMuseLocal(request, body);
+  }
+
   // Bypass naming/warmup requests before combo rotation to avoid wasting rotation slots
   const userAgent = request?.headers?.get("user-agent") || "";
   const bypassResponse = handleBypassRequest(body, modelStr, userAgent, !!settings.ccFilterNaming);
