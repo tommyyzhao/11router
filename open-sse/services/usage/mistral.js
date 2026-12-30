@@ -245,53 +245,6 @@ export async function getMistralUsage(
     return { message: "Mistral API key not available. Add a key to view usage." };
   }
 
-  // Inactive connections never route, and this handler's health/plan checks
-  // and the RPM probe spend live upstream calls — skip them and let
-  // route-level local-spend enrichment supply what the DB already knows.
-  if (options.isActive === false) {
-    return {
-      plan: "Mistral",
-      localSpend: true,
-      message:
-        "Connection disabled — live usage fetches are skipped. Local spend is shown where available; enable the connection to fetch plan, budget, and per-minute usage.",
-      quotas: {},
-    };
-  }
-
-  // Credential health gate — also the only 401-distinguishing call.
-  try {
-    const response = await proxyAwareFetch(
-      MODELS_URL,
-      {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${apiKey.trim()}`,
-          Accept: "application/json",
-        },
-      },
-      proxyOptions,
-    );
-
-    if (response.status === 401 || response.status === 403) {
-      return {
-        plan: "Mistral",
-        message: "Mistral authentication failed. Check the API key.",
-      };
-    }
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      return {
-        plan: "Mistral",
-        message: `Mistral models API error (${response.status})${errText ? `: ${errText.slice(0, 120)}` : ""}`,
-      };
-    }
-
-    await response.text().catch(() => {});
-  } catch (error) {
-    return { message: `Mistral usage error: ${error.message}` };
-  }
-
   const result = {
     plan: "Mistral",
     localSpend: true,
@@ -300,17 +253,63 @@ export async function getMistralUsage(
     quotas: {},
   };
 
-  // Plan statement (best-effort).
-  const subscription = await fetchApiJson(
-    SUBSCRIPTION_URL,
-    apiKey,
-    proxyOptions,
-  ).catch(() => null);
-  if (subscription?.plan_name) {
-    result.plan = `Mistral (${subscription.plan_name})`;
+  // Inactive connections never route, so skip the /v1/models health check,
+  // /v1/billing/subscription, and the /v1/chat/completions RPM probe. Still
+  // read the free, read-only admin.mistral.ai budget endpoints when a console
+  // session cookie is stored so disabled/exhausted cards keep showing their
+  // monthly allowance and reset countdown (just like Claude/Codex).
+  const isInactive = options.isActive === false;
+  if (isInactive) {
+    result.message =
+      "Connection disabled — live API probes are skipped. Local spend is shown where available; enable the connection to fetch per-minute usage.";
+  } else {
+    // Credential health gate — also the only 401-distinguishing call.
+    try {
+      const response = await proxyAwareFetch(
+        MODELS_URL,
+        {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${apiKey.trim()}`,
+            Accept: "application/json",
+          },
+        },
+        proxyOptions,
+      );
+
+      if (response.status === 401 || response.status === 403) {
+        return {
+          plan: "Mistral",
+          message: "Mistral authentication failed. Check the API key.",
+        };
+      }
+
+      if (!response.ok) {
+        const errText = await response.text().catch(() => "");
+        return {
+          plan: "Mistral",
+          message: `Mistral models API error (${response.status})${errText ? `: ${errText.slice(0, 120)}` : ""}`,
+        };
+      }
+
+      await response.text().catch(() => {});
+    } catch (error) {
+      return { message: `Mistral usage error: ${error.message}` };
+    }
+
+    // Plan statement (best-effort).
+    const subscription = await fetchApiJson(
+      SUBSCRIPTION_URL,
+      apiKey,
+      proxyOptions,
+    ).catch(() => null);
+    if (subscription?.plan_name) {
+      result.plan = `Mistral (${subscription.plan_name})`;
+    }
   }
 
-  // Admin console monthly budget (only with a stored browser session).
+  // Admin console monthly budget (read-only; runs for both active and disabled
+  // connections whenever a stored browser session cookie is available).
   const sessionCookie =
     typeof providerSpecificData?.adminSessionCookie === "string"
       ? providerSpecificData.adminSessionCookie
@@ -333,14 +332,16 @@ export async function getMistralUsage(
     }
   }
 
-  // Rolling per-minute windows (TTL-cached probe).
-  const rateLimitQuotas = await probeMinuteRateLimits(
-    apiKey,
-    proxyOptions,
-    options.connectionId || "default",
-    options.force === true,
-  );
-  if (rateLimitQuotas) Object.assign(result.quotas, rateLimitQuotas);
+  // Rolling per-minute windows (TTL-cached completion probe — active only).
+  if (!isInactive) {
+    const rateLimitQuotas = await probeMinuteRateLimits(
+      apiKey,
+      proxyOptions,
+      options.connectionId || "default",
+      options.force === true,
+    );
+    if (rateLimitQuotas) Object.assign(result.quotas, rateLimitQuotas);
+  }
 
   // A set message hides the QuotaTable rows — only keep it when the
   // card has nothing better to show.

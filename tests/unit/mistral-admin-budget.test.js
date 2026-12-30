@@ -241,7 +241,7 @@ describe("mistral admin budget + rate-limit quota", () => {
     ).toBe(1);
   });
 
-  it("inactive connection: skips health/plan/admin/probe upstream calls entirely", async () => {
+  it("inactive connection without cookie: skips health/plan/admin/probe upstream calls", async () => {
     const fetchMock = stubUpstream({});
     const { getMistralUsage } = await import(
       "../../open-sse/services/usage/mistral.js"
@@ -254,6 +254,30 @@ describe("mistral admin budget + rate-limit quota", () => {
     expect(usage.message).toMatch(/disabled/i);
     expect(usage.quotas).toEqual({});
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("inactive connection with cookie: still fetches read-only admin budgets, skips API probes", async () => {
+    const fetchMock = stubUpstream({
+      "local-trpc/billing.budget": { body: trpcEnvelope(BUDGET_JSON) },
+      "local-trpc/billing.usageLimits": { body: trpcEnvelope(USAGE_LIMITS_JSON) },
+      "chat/completions": { headers: PROBE_HEADERS },
+    });
+    const { getMistralUsage } = await import(
+      "../../open-sse/services/usage/mistral.js"
+    );
+    const usage = await getMistralUsage(
+      "test-key",
+      { adminSessionCookie: "session=abc" },
+      null,
+      { isActive: false },
+    );
+    expect(usage.message).toBeUndefined();
+    expect(usage.quotas["API budget (monthly)"].total).toBe(15);
+    expect(usage.quotas["Vibe budget (monthly)"].used).toBe(9.68);
+    expect(usage.quotas["Requests (per minute)"]).toBeUndefined();
+    const calledUrls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(calledUrls.some((u) => u.includes("admin.mistral.ai"))).toBe(true);
+    expect(calledUrls.some((u) => u.includes("api.mistral.ai"))).toBe(false);
   });
 
   it("dispatcher wires connection.isActive through to the handler", async () => {
