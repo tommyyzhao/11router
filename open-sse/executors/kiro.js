@@ -200,12 +200,27 @@ function isShortFutureAction(value) {
 }
 
 function encodeSSEError(code, message, details) {
+  const status = Number(details?.status);
+  const hasStatus = Number.isInteger(status) && status >= 400 && status <= 599;
   return encoder.encode(`data: ${JSON.stringify({ error: {
     message,
     type: "upstream_error",
     code,
+    ...(hasStatus ? { status } : {}),
     ...(details ? { details } : {})
   } })}\n\ndata: [DONE]\n\n`);
+}
+
+function extractRefusalExplanation(payload) {
+  const raw = payload?.stopDetails?.refusal?.explanation
+    ?? payload?.stop_details?.refusal?.explanation;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed ? trimmed.slice(0, 500) : null;
+}
+
+function isModelAccessRestricted(explanation) {
+  return typeof explanation === "string" && /access to this model is restricted/i.test(explanation);
 }
 
 function inspectSSEChunk(chunk, state) {
@@ -635,7 +650,10 @@ export class KiroExecutor extends BaseExecutor {
         : disposition === "terminal_incomplete"
           ? "kiro_terminal_incomplete"
           : "kiro_unknown_stop_reason";
-    return encodeSSEError(code, attempt.message || "Kiro stream ended with a terminal failure", attempt.diagnostics);
+    const details = disposition === "terminal_refusal" && isModelAccessRestricted(attempt.diagnostics?.stop_explanation)
+      ? { ...attempt.diagnostics, status: 403 }
+      : attempt.diagnostics;
+    return encodeSSEError(code, attempt.message || "Kiro stream ended with a terminal failure", details);
   }
 
   async readRecoverableIntegrityAttempt(rawResponse, model, options, attempt) {
@@ -708,6 +726,7 @@ export class KiroExecutor extends BaseExecutor {
       terminal_provenance: diagnostics?.terminal_provenance || "missing_terminal_diagnostics",
       transport_state: diagnostics?.transport_state || "unknown",
       stop_reason: diagnostics?.stop_reason || null,
+      ...(diagnostics?.stop_explanation ? { stop_explanation: diagnostics.stop_explanation } : {}),
       stop_disposition: diagnostics?.stop_disposition || "terminal_incomplete",
       response_state: diagnostics?.response_state || "no_semantic_output",
       event_counts: diagnostics?.event_counts || {},
@@ -765,6 +784,7 @@ export class KiroExecutor extends BaseExecutor {
       sawToolUse: false,
       explicitStop: false,
       stopReason: null,
+      stopExplanation: null,
       terminalProvenance: null,
       transportState: "consuming_response",
       totalContentLength: 0,
@@ -782,6 +802,7 @@ export class KiroExecutor extends BaseExecutor {
       terminal_provenance: state.terminalProvenance || "clean_eventstream_eof",
       transport_state: state.transportState,
       stop_reason: state.stopReason,
+      ...(state.stopExplanation ? { stop_explanation: state.stopExplanation } : {}),
       stop_disposition: stopDisposition(state.stopReason, state.hasToolCalls),
       response_state: state.hasToolCalls
         ? "valid_tool"
@@ -991,6 +1012,8 @@ export class KiroExecutor extends BaseExecutor {
         }
       } else if (eventType === "messageStopEvent") {
         state.explicitStop = true;
+        const explanation = extractRefusalExplanation(event.payload);
+        if (explanation && !state.stopExplanation) state.stopExplanation = explanation;
         const reason = normalizeStopReason(
           event.payload?.stopReason ?? event.payload?.stop_reason
         ) || (state.sawToolUse ? "tool_use" : "end_turn");
@@ -999,6 +1022,8 @@ export class KiroExecutor extends BaseExecutor {
         state.stopReason = merged;
       } else if (eventType === "metadataEvent" || eventType === "MetadataEvent") {
         const metadata = event.payload?.metadataEvent || event.payload?.metadata || event.payload;
+        const explanation = extractRefusalExplanation(metadata);
+        if (explanation && !state.stopExplanation) state.stopExplanation = explanation;
         const reason = normalizeStopReason(metadata?.stopReason ?? metadata?.stop_reason);
         if (reason) {
           state.explicitStop = true;
@@ -1144,12 +1169,18 @@ export class KiroExecutor extends BaseExecutor {
             : declaredDisposition === "terminal_incomplete"
               ? "kiro_terminal_incomplete"
               : "kiro_unknown_stop_reason";
+        const refusalStatus = declaredDisposition === "terminal_refusal" && isModelAccessRestricted(state.stopExplanation)
+          ? { status: 403 }
+          : {};
+        const message = state.stopExplanation
+          ? `Kiro ended with non-success stop reason: ${state.stopReason} (${state.stopExplanation})`
+          : `Kiro ended with non-success stop reason: ${state.stopReason}`;
         fail(
           controller,
           state.terminalProvenance || "metadata_stop_reason",
           code,
-          `Kiro ended with non-success stop reason: ${state.stopReason}`,
-          { transport_state: state.transportState, stop_disposition: declaredDisposition }
+          message,
+          { transport_state: state.transportState, stop_disposition: declaredDisposition, ...refusalStatus }
         );
         return;
       }
@@ -1209,12 +1240,18 @@ export class KiroExecutor extends BaseExecutor {
             : disposition === "terminal_incomplete"
               ? "kiro_terminal_incomplete"
               : "kiro_unknown_stop_reason";
+        const refusalStatus = disposition === "terminal_refusal" && isModelAccessRestricted(state.stopExplanation)
+          ? { status: 403 }
+          : {};
+        const message = state.stopExplanation
+          ? `Kiro ended with non-success stop reason: ${state.stopReason} (${state.stopExplanation})`
+          : `Kiro ended with non-success stop reason: ${state.stopReason}`;
         fail(
           controller,
           state.terminalProvenance || "metadata_stop_reason",
           code,
-          `Kiro ended with non-success stop reason: ${state.stopReason}`,
-          { transport_state: state.transportState, stop_disposition: disposition }
+          message,
+          { transport_state: state.transportState, stop_disposition: disposition, ...refusalStatus }
         );
         return;
       }

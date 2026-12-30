@@ -416,6 +416,25 @@ describe("Kiro terminal integrity recovery", () => {
     expect(body).not.toContain('"finish_reason":"stop"');
   });
 
+  it("surfaces stopDetails.refusal.explanation and status 403 for restricted-model CONTENT_FILTERED", async () => {
+    const explanation = "Your access to this model is restricted. You can continue using other available models. Contact support if you believe this is a mistake.";
+    fetchMock.mockResolvedValueOnce(response([
+      frame("metadataEvent", {
+        stopReason: "CONTENT_FILTERED",
+        stopDetails: { refusal: { explanation } }
+      })
+    ]));
+
+    const body = await (await execute()).response.text();
+    const event = JSON.parse(body.split("\n").find((l) => l.startsWith("data: ") && l !== "data: [DONE]").slice(6));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(event.error.code).toBe("kiro_terminal_refusal");
+    expect(event.error.status).toBe(403);
+    expect(event.error.message).toContain(explanation);
+    expect(event.error.details.stop_explanation).toBe(explanation);
+  });
+
   it.each([
     [
       frame("messageStopEvent", { stopReason: "content_filtered" }),
