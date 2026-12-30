@@ -502,8 +502,10 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
 
   // Muse has no refresh token. Parse its permission errors structurally so a
   // client restriction never looks like quota exhaustion or a temporary outage.
+  // Plain API-key credentials without a refresh token also cannot be refreshed (#6140).
   const museForbidden = provider === "muse" && providerResponse.status === HTTP_STATUS.FORBIDDEN;
-  if (!museForbidden && !executor.noAuth && (providerResponse.status === HTTP_STATUS.UNAUTHORIZED || providerResponse.status === HTTP_STATUS.FORBIDDEN)) {
+  const nonRefreshableApiKey = credentials?.authType === "apikey" && !credentials?.refreshToken && !credentials?.copilotToken;
+  if (!museForbidden && !nonRefreshableApiKey && !executor.noAuth && (providerResponse.status === HTTP_STATUS.UNAUTHORIZED || providerResponse.status === HTTP_STATUS.FORBIDDEN)) {
     try {
       // Mutate credentials after each successful refresh: rotating refresh_token
       // providers (xAI/grok-cli) issue a new RT on every refresh; without this,

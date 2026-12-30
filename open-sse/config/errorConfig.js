@@ -68,6 +68,12 @@ export const ERROR_RULES = [
   // NVIDIA NIM returns 400 with "degraded" when specific model cluster is unhealthy.
   // Lock only the degraded model (modelScoped: true) without locking the API key.
   { provider: "nvidia", text: "degraded", cooldownMs: 15 * 60 * 1000, modelScoped: true },
+  // Kiro model-access restriction (stopDetails.refusal.explanation): cool only that model
+  // for the max window without poisoning sibling models on the same seat.
+  { provider: "kiro", text: "your access to this model is restricted", cooldownMs: MAX_RATE_LIMIT_COOLDOWN_MS, modelScoped: true },
+  // Upstream connect/header timeouts indicate a congested/stalled model, not a dead key.
+  { text: "upstream_header_timeout",  cooldownMs: 3 * 60 * 1000, modelScoped: true },
+  { text: "connect timeout",          cooldownMs: 3 * 60 * 1000, modelScoped: true },
   { text: "no credentials",           cooldownMs: COOLDOWN.long },
   { text: "request not allowed",      cooldownMs: COOLDOWN.short },
   { text: "improperly formed request", cooldownMs: COOLDOWN.long },

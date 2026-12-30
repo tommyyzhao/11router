@@ -45,8 +45,23 @@ export async function resolveSmartChoice({
     return null;
   }
 
-  const criteria = buildChoiceCriteria(models);
-  if (Object.keys(criteria).length === 0) return null;
+  const rawCriteria = buildChoiceCriteria(models);
+  if (Object.keys(rawCriteria).length === 0) return null;
+
+  // Cloudflare Workers AI (@cf/cloudflare/clef-flash) rejects "/" in criteria keys (400 code 5006).
+  // Sanitize "/" -> "__" on the wire and map choice/probabilities back to the original model IDs.
+  const criteria = {};
+  const keyToModel = new Map();
+  for (const original of Object.keys(rawCriteria)) {
+    const base = original.replaceAll("/", "__");
+    let safeKey = base;
+    let suffix = 2;
+    while (Object.prototype.hasOwnProperty.call(criteria, safeKey)) {
+      safeKey = `${base}_${suffix++}`;
+    }
+    criteria[safeKey] = safeKey === original ? rawCriteria[original] : original;
+    keyToModel.set(safeKey, original);
+  }
 
   try {
     const modelInfo = await getModelInfo(targetModel);
@@ -101,13 +116,21 @@ export async function resolveSmartChoice({
     }
 
     const json = await result.response.json();
-    const route = parseSystemOneRouteAnswer(json);
-    if (!route || !route.choice) {
+    const rawRoute = parseSystemOneRouteAnswer(json);
+    if (!rawRoute || !rawRoute.choice) {
       log?.warn?.("COMBO", "smart-router: response missing valid route choice");
       return null;
     }
 
-    return route;
+    const mappedChoice = keyToModel.get(rawRoute.choice) || rawRoute.choice;
+    let mappedProbabilities = rawRoute.probabilities;
+    if (rawRoute.probabilities && typeof rawRoute.probabilities === "object") {
+      mappedProbabilities = {};
+      for (const [k, v] of Object.entries(rawRoute.probabilities)) {
+        mappedProbabilities[keyToModel.get(k) || k] = v;
+      }
+    }
+    return { ...rawRoute, choice: mappedChoice, probabilities: mappedProbabilities };
   } catch (err) {
     log?.warn?.("COMBO", `smart-router: evaluation aborted (${err?.message || String(err)})`);
     return null;
