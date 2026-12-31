@@ -129,7 +129,13 @@ function getOrSpawn(name) {
   const plugin = findPlugin(name);
   if (!plugin || plugin.kind === "internal") throw new Error(`Unknown local plugin: ${name}`);
 
-  const proc = spawn(plugin.command, plugin.args, { stdio: ["pipe", "pipe", "pipe"], env: process.env });
+  // Forward only the host's own environment entries, never inherited properties.
+  const proc = spawn(plugin.command, plugin.args, {
+    __proto__: null,
+    stdio: ["pipe", "pipe", "pipe"],
+    env: Object.assign(Object.create(null), process.env),
+    shell: false,
+  });
   entry = { kind: "stdio", proc, sessions: new Map(), buffer: "" };
   store.set(name, entry);
 

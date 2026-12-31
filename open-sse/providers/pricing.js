@@ -384,6 +384,11 @@ export const PROVIDER_PRICING = {
     "deepseek-v4.1-flash-1214": ZERO_PRICING,
     "kimi-k3.1-pro": ZERO_PRICING,
   },
+  // Upstage list prices per million tokens, excluding temporary promotions.
+  "upstage": {
+    "solar-mini-4-5": { input: 0.1, output: 0.4, cached: 0.01, reasoning: 0.4 },
+    "solar-pro-4": { input: 0.3, output: 1.2, cached: 0.06, reasoning: 1.2 },
+  },
   "cerebras": {
     "gpt-oss-120b": { input: 0.35, output: 0.75, reasoning: 0.75 },
     "inkling-2-small": { input: 0.19, output: 1.5, cached: 0.19, reasoning: 1.5 },

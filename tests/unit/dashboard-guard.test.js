@@ -304,6 +304,15 @@ describe("dashboard guard local-only access", () => {
     expect((await proxy(localRequest(path, { "x-9r-mcp-token": "b".repeat(32) }))).status).toBe(403);
     expect((await proxy(request(path, { host: "router.example.com", "x-9r-mcp-token": mcpToken }))).status).toBe(403);
   });
+
+  it("rejects an arbitrary CLI token on protected API routes", async () => {
+    const response = await proxy(request("/api/keys", {
+      host: "router.example.com",
+      "x-9r-cli-token": "arbitrary-value",
+    }));
+
+    expect(response.status).toBe(401);
+  });
 });
 
 describe("dashboard guard helpers", () => {

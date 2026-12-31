@@ -245,6 +245,8 @@ export class DefaultExecutor extends BaseExecutor {
       const normalized = baseUrl.replace(/\/$/, "");
       return `${normalized}/messages`;
     }
+    // Never route a removed provider's saved credentials to the default upstream.
+    if (!Object.hasOwn(PROVIDERS, this.provider)) throw new Error("Unsupported provider");
     // gemini-format: build :streamGenerateContent / :generateContent path.
     // Google model ids take no "(thinking)" suffix — it is a gateway annotation only,
     // and a leaked suffix yields 400 "unexpected model name format".

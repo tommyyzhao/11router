@@ -6,7 +6,7 @@ import { addBufferToUsage, filterUsageForFormat } from "../../utils/usageTrackin
 import { createErrorResult } from "../../utils/error.js";
 import { upstreamResponseHeaders } from "../../utils/upstreamHeaders.js";
 import { HTTP_STATUS } from "../../config/runtimeConfig.js";
-import { parseSSEToOpenAIResponse } from "./sseToJsonHandler.js";
+import { normalizeChatReasoning, parseSSEToOpenAIResponse } from "./sseToJsonHandler.js";
 import { unwrapClineEnvelope } from "../../shared/clineEnvelope.js";
 import { buildRequestDetail, extractRequestConfig, extractUsageFromResponse, saveUsageStats, formatDoneLine } from "./requestDetail.js";
 import { appendRequestLog, saveRequestDetail } from "@/lib/usageDb.js";
@@ -210,6 +210,9 @@ export function translateNonStreamingResponse(responseBody, targetFormat, source
 
   // Ollama
   if (targetFormat === FORMATS.OLLAMA) {
+    // A compatible gateway (or the SSE parser) may already return a
+    // Chat Completion. Reading it as native Ollama would discard its choices.
+    if (Array.isArray(responseBody.choices) && responseBody.choices[0]?.message) return responseBody;
     return ollamaBodyToOpenAI(responseBody);
   }
 
@@ -286,6 +289,9 @@ async function readNonStreamingResponse({ providerResponse, provider, model, sou
   saveUsageStats({ provider, model, tokens: usage, connectionId, apiKey, endpoint: clientRawRequest?.endpoint, silent: true });
   if (log?.line) log.line(reqTag, "📊", formatDoneLine({ usage, latency: { total: Date.now() - requestStartTime } }));
 
+  if (provider === "opencode" && targetFormat === FORMATS.OPENAI && sourceFormat !== targetFormat) {
+    normalizeChatReasoning(responseBody, provider);
+  }
   const translatedResponse = needsTranslation(targetFormat, sourceFormat)
     ? translateNonStreamingResponse(responseBody, targetFormat, sourceFormat, customToolNames, toolNameMap)
     : responseBody;
@@ -326,11 +332,11 @@ async function readNonStreamingResponse({ providerResponse, provider, model, sou
   // When content is empty (e.g. thinking models that used all tokens for reasoning),
   // or when caller explicitly passed include_reasoning: true, preserve reasoning_content.
   const preserveReasoning = body?.include_reasoning === true || clientRawRequest?.body?.include_reasoning === true;
-  if (!isClaudeMessageResponse && !isResponsesResponse && !preserveReasoning && translatedResponse?.choices) {
-    for (const choice of translatedResponse.choices) {
-      if (choice?.message?.reasoning_content && choice.message.content) {
-        delete choice.message.reasoning_content;
-      }
+  if (!isClaudeMessageResponse && !isResponsesResponse) {
+    if (preserveReasoning) {
+      // keep reasoning_content as-is
+    } else {
+      normalizeChatReasoning(translatedResponse, provider);
     }
   }
 

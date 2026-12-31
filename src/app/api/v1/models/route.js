@@ -31,7 +31,10 @@ import { capabilitiesFromServiceKind, getCapabilitiesForModel, aggregateComboCap
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { stripThinkingSuffix } from "open-sse/translator/concerns/thinkingUnified.js";
 import { getImageAdapter } from "open-sse/handlers/imageProviders/index.js";
+import { fetchOpencodeLiveModels, openCodeFreeLimits } from "@/app/api/providers/suggested-models/filters.js";
 import { getAzureDeploymentPool } from "open-sse/providers/azureDeployment.js";
+
+export { resetOpencodeModelsCache } from "@/app/api/providers/suggested-models/filters.js";
 
 // Qoder shares one live resolver across intl (qoder) and CN (qoder-cn); the
 // credentials carry the provider id so qoderModels picks the right region's
@@ -69,85 +72,6 @@ function comboSeatCapabilities(seat) {
   const alias = seat.slice(0, slash);
   return getCapabilitiesForModel(ALIAS_TO_PROVIDER_ID[alias] || alias, stripThinkingSuffix(seat.slice(slash + 1)));
 }
-
-const OPENCODE_CACHE_TTL_MS = 5 * 60 * 1000;
-const OPENCODE_FETCH_TIMEOUT_MS = 4000;
-// opencode has a static list to fall back on, so a first call barely waits for it.
-const OPENCODE_COLD_WAIT_MS = 1000;
-const COMPATIBLE_FETCH_TIMEOUT_MS = 5000;
-const DISCOVERY_ERROR_TTL_MS = 30 * 1000;
-const DISCOVERY_CACHE_MAX = 500;
-const discoveryCache = new Map();
-
-export function resetOpencodeModelsCache() {
-  discoveryCache.clear();
-}
-
-// Upstream discovery, stale-while-revalidate. A source that has answered (or failed)
-// before is served from memory at once and refreshed in the background, one fetch
-// per key. Only a never-settled source is waited for (up to waitMs if given).
-// fetcher returns null on failure: the last good value stays and retries back off.
-// Limit: changes upstream (and recovery) show up one call after the refresh.
-async function discover(key, fetcher, { ttlMs = 0, waitMs } = {}) {
-  let entry = discoveryCache.get(key);
-  if (!entry) {
-    if (discoveryCache.size >= DISCOVERY_CACHE_MAX) discoveryCache.delete(discoveryCache.keys().next().value);
-    entry = { value: null, expiresAt: 0, inflight: null };
-    discoveryCache.set(key, entry);
-  }
-  if (!entry.inflight && entry.expiresAt <= Date.now()) {
-    entry.inflight = fetcher()
-      .catch(() => null)
-      .then((value) => {
-        if (value) entry.value = value;
-        entry.expiresAt = Date.now() + (value ? ttlMs : DISCOVERY_ERROR_TTL_MS);
-        entry.inflight = null;
-      });
-  }
-  if (!entry.expiresAt) {
-    let timer;
-    await (waitMs === undefined
-      ? entry.inflight
-      : Promise.race([entry.inflight, new Promise((resolve) => { timer = setTimeout(resolve, waitMs); })]));
-    clearTimeout(timer);
-  }
-  return entry.value;
-}
-
-async function requestOpencodeModels() {
-  const res = await fetch("https://opencode.ai/zen/v1/models", {
-    headers: { "x-opencode-client": "desktop" },
-    cache: "no-store",
-    signal: AbortSignal.timeout(OPENCODE_FETCH_TIMEOUT_MS),
-  });
-  if (!res.ok) return null;
-  const data = await res.json();
-  const raw = Array.isArray(data?.models) ? data.models : Array.isArray(data?.data) ? data.data : [];
-  const KNOWN_FREE = new Set(["big-pickle"]);
-  const DEAD = new Set(["deepseek-v4-flash-free"]);
-  const models = raw
-    .filter((m) => {
-      const id = m?.id || m?.name;
-      if (typeof id !== "string") return false;
-      return id.endsWith("-free") || KNOWN_FREE.has(id);
-    })
-    .filter((m) => !DEAD.has(m?.id || m?.name))
-    .map((m) => {
-      const id = m.id || m.name;
-      const caps = {};
-      if (m.limit?.context) caps.contextWindow = m.limit.context;
-      if (m.limit?.output) caps.maxOutput = m.limit.output;
-      if (m.capabilities?.reasoning?.supported) caps.reasoning = true;
-      if (m.capabilities?.tools?.supported) caps.tools = true;
-      return { id, name: m.name || id, capabilities: Object.keys(caps).length ? caps : undefined };
-    });
-  return { models };
-}
-
-const fetchOpencodeLiveModels = () => discover("opencode", requestOpencodeModels, {
-  ttlMs: OPENCODE_CACHE_TTL_MS,
-  waitMs: OPENCODE_COLD_WAIT_MS,
-});
 
 // Per-provider live model resolvers. Each receives a connection record and
 // returns { models: [{ id, name? }, ...] } | null on failure.
@@ -306,6 +230,11 @@ function modelKind(model) {
   const k = model?.kind || model?.type;
   if (!k) return LLM_KIND;
   return MODEL_TYPE_TO_KIND[k] || LLM_KIND;
+}
+
+// Chat models flagged `imageGen` in the registry also serve /v1/images/generations.
+function isListedAsImage(model, kindFilter) {
+  return model?.imageGen === true && kindFilter.includes("image");
 }
 
 // For dynamic/unknown model IDs (compatible providers, alias map, custom models)
@@ -616,7 +545,7 @@ export async function buildModelsList(kindFilter, options = {}) {
       const providerId = ALIAS_TO_PROVIDER_ID[alias] || alias;
       if (!providerMatchesKinds(providerId, kindFilter)) continue;
       for (const model of providerModels) {
-        if (!kindFilter.includes(modelKind(model))) continue;
+        if (!kindFilter.includes(modelKind(model)) && !isListedAsImage(model, kindFilter)) continue;
         if (isDisabled(alias, model.id) || isDisabled(providerId, model.id)) continue;
         models.push({
           id: `${alias}/${model.id}`,
@@ -677,6 +606,7 @@ export async function buildModelsList(kindFilter, options = {}) {
       const staticModelKindById = new Map(
         providerModels.map((m) => [m.id, modelKind(m)])
       );
+      const staticModelById = new Map(providerModels.map((m) => [m.id, m]));
       let liveModelKindById = new Map();
       let liveById = new Map();
 
@@ -704,11 +634,11 @@ export async function buildModelsList(kindFilter, options = {}) {
       const scheduled = globalThis.__routerModelSync && supportsLiveCatalog(conn);
       const liveResolver = scheduled ? null : LIVE_MODEL_RESOLVERS[providerId];
       const saved = savedModels[providerId];
-      if ((saved?.length || liveResolver) && !hasExplicitEnabledModels) {
+      if ((saved?.length || liveResolver) && (!hasExplicitEnabledModels || providerId === "opencode")) {
         try {
           const live = saved?.length ? { models: saved } : await liveResolver(conn);
           if (live?.models?.length) {
-            rawModelIds = live.models.map((m) => m.id);
+            if (!hasExplicitEnabledModels) rawModelIds = live.models.map((m) => m.id);
             liveModelKindById = new Map(
               live.models
                 .filter((m) => m?.id)
@@ -792,7 +722,8 @@ export async function buildModelsList(kindFilter, options = {}) {
         const kind = customKind || liveKind || staticModelKindById.get(modelId) || inferKindFromUnknownModelId(modelId);
         // imageToText custom models stay in the LLM list (vision-capable chat models)
         const allowAsLlm = kind === "imageToText" && kindFilter.includes(LLM_KIND);
-        if (!kindFilter.includes(kind) && !allowAsLlm) continue;
+        const allowAsImage = isListedAsImage(staticModelById.get(modelId), kindFilter);
+        if (!kindFilter.includes(kind) && !allowAsLlm && !allowAsImage) continue;
         if (isDisabled(outputAlias, modelId) || isDisabled(staticAlias, modelId) || isDisabled(providerId, modelId)) continue;
 
         const model = {
@@ -821,6 +752,13 @@ export async function buildModelsList(kindFilter, options = {}) {
             ...(typeof liveModel.isVL === "boolean" && { vision: liveModel.isVL }),
             ...(typeof liveModel.isReasoning === "boolean" && { reasoning: liveModel.isReasoning }),
           } : caps;
+        }
+        if (providerId === "opencode" && kind === LLM_KIND) {
+          model.capabilities = {
+            ...(staticCaps || getCapabilitiesForModel(providerId, modelId)),
+            ...model.capabilities,
+            ...openCodeFreeLimits(modelId, liveModel),
+          };
         }
         // Token limits under the snake_case names the OpenAI/OpenRouter
         // convention uses. `capabilities.contextWindow` is camelCase and nested,

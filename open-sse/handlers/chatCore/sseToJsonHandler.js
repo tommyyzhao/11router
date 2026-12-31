@@ -9,13 +9,26 @@ import { PROVIDERS } from "../../config/providers.js";
 import { buildRequestDetail, extractRequestConfig, saveUsageStats, formatDoneLine } from "./requestDetail.js";
 import { ROLE, RESPONSES_ITEM } from "../../translator/schema/index.js";
 import { responsesToOpenAICompletion } from "./responseConverters.js";
-import { extractReasoningText, liftThinkingBlocks } from "../../translator/concerns/reasoning.js";
+import { extractReasoningText, liftThinkingBlocks, liftReasoningAliases } from "../../translator/concerns/reasoning.js";
 import { responsesToolCalls } from "../../translator/index.js";
 
 // Responses-API providers (e.g. codex) may emit SSE without content-type + use Responses output shape
 const isResponsesProvider = (p) => PROVIDERS[p]?.format === FORMATS.OPENAI_RESPONSES;
 import { saveRequestDetail, appendRequestLog } from "@/lib/usageDb.js";
 import { isRequestDetailEnabled } from "../../utils/requestDetailGate.js";
+
+// Keep OpenCode Free reasoning alongside visible text, including vendor aliases.
+export function normalizeChatReasoning(response, provider) {
+  if (!Array.isArray(response?.choices)) return;
+  for (const choice of response.choices) {
+    if (!choice?.message) continue;
+    if (provider === "opencode") {
+      choice.message = liftReasoningAliases(choice.message);
+    } else if (choice.message.reasoning_content && choice.message.content) {
+      delete choice.message.reasoning_content;
+    }
+  }
+}
 
 function textFromResponsesMessageItem(item) {
   if (!item?.content || !Array.isArray(item.content)) return "";
@@ -365,12 +378,8 @@ async function readForcedSSE({ providerResponse, sourceFormat, targetFormat, pro
     // or when caller explicitly passed include_reasoning: true, preserve reasoning_content.
     // Claude clients receive the shared Anthropic conversion below.
     const preserveReasoning = body?.include_reasoning === true || clientRawRequest?.body?.include_reasoning === true;
-    if (sourceFormat !== FORMATS.CLAUDE && !preserveReasoning && parsed?.choices) {
-      for (const choice of parsed.choices) {
-        if (choice?.message?.reasoning_content && choice.message.content) {
-          delete choice.message.reasoning_content;
-        }
-      }
+    if (sourceFormat !== FORMATS.CLAUDE && !preserveReasoning) {
+      normalizeChatReasoning(parsed, provider);
     }
 
     if (sourceFormat === FORMATS.CLAUDE) {
