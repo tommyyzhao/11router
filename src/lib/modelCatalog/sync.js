@@ -5,7 +5,7 @@
 // stale or missing file just means those tables keep deciding on their own.
 
 import { getProviderConnections, listCatalogProviders, readProviderCatalogs, saveProviderCatalog } from "@/lib/db/repos/connectionsRepo.js";
-import { selectCatalogAccount, supportsLiveCatalog } from "@/shared/utils/selectableModels";
+import { supportsLiveCatalog } from "@/shared/utils/selectableModels";
 import fs from "node:fs";
 import path from "node:path";
 import { CATALOG_FILE, CATALOG_RAW_FILE, CATALOG_VERSION, invalidateCatalog, installCatalogSource } from "open-sse/providers/catalogOverride.js";
@@ -340,22 +340,80 @@ const pool = globalThis.__routerCatalogPool ??= {
 async function refreshProvider(provider) {
   const connections = await getProviderConnections({ provider, isActive: true });
   const candidates = connections.filter((conn) => conn.apiKey || conn.accessToken || provider === "ollama-local");
-  const conn = selectCatalogAccount(candidates, pool.lastFailed.get(provider));
-  if (!conn) return { models: [], unavailable: true, warning: "No available account for model sync." };
+  if (!candidates.length) return { models: [], unavailable: true, warning: "No available account for model sync." };
   const { discoverConnectionModels } = await import("./discovery.js");
-  pool.lastFailed.set(provider, conn.id);
-  const result = await discoverConnectionModels(conn);
-  if (!result.models?.length || result.warning) return result;
-  const entry = { provider, models: result.models, syncedAt: Date.now() };
-  if (result.routable) entry.routable = result.routable;
-  if (result.metadata) entry.metadata = result.metadata;
+
+  // Union live catalogs across ALL active accounts. Accounts on the same
+  // provider frequently expose different model sets (subscription tier, org
+  // policy, region), so syncing from a single account can hide models that
+  // another account can route to. The catalog is stored per provider, so the
+  // union is what /v1/models serves and what routing resolves against.
+  const modelsById = new Map();
+  let saveConn = null;
+  let routable = null;
+  let metadata = null;
+  const warnings = [];
+
+  for (const conn of candidates) {
+    let result;
+    try {
+      result = await discoverConnectionModels(conn);
+    } catch (error) {
+      console.warn(`[modelCatalog] discovery failed for ${conn.email || conn.id}`, error?.message || error?.name);
+      warnings.push(`${conn.email || conn.id?.slice(0, 8)}: discovery failed`);
+      continue;
+    }
+    if (result.error) {
+      warnings.push(`${conn.email || conn.id?.slice(0, 8)}: ${result.error}`);
+      continue;
+    }
+    if (result.warning) warnings.push(result.warning);
+    if (!result.models?.length) continue;
+
+    for (const model of result.models) {
+      const id = model?.id;
+      if (typeof id !== "string" || !id) continue;
+      const existing = modelsById.get(id);
+      // Prefer the entry carrying richer metadata (contextLength, isVL, …).
+      if (!existing || Object.keys(model).length > Object.keys(existing).length) {
+        modelsById.set(id, model);
+      }
+    }
+
+    if (!saveConn) {
+      saveConn = conn;
+      routable = result.routable || null;
+      metadata = result.metadata || null;
+    } else {
+      if (result.routable?.length) {
+        routable = routable ? [...new Set([...routable, ...result.routable])] : result.routable;
+      }
+      if (result.metadata && !metadata) metadata = result.metadata;
+    }
+  }
+
+  if (!modelsById.size) {
+    return {
+      models: [],
+      unavailable: true,
+      warning: warnings.length ? warnings.join("; ") : "No models returned from any account.",
+    };
+  }
+
+  const entry = { provider, models: [...modelsById.values()], syncedAt: Date.now() };
+  if (routable?.length) entry.routable = routable;
+  if (metadata) entry.metadata = metadata;
+
   try {
-    if (!await saveProviderCatalog(conn, entry)) return { models: [], unavailable: true, warning: "Connection changed." };
+    if (!await saveProviderCatalog(saveConn, entry)) {
+      return { models: [], unavailable: true, warning: "Connection changed." };
+    }
   } catch (error) {
     console.warn("[modelCatalog] could not save models", error.name);
     return { models: entry.models, warning: "Could not save models.", unsaved: true };
   }
-  return entry;
+
+  return { ...entry, warning: warnings.length ? warnings.join("; ") : undefined };
 }
 
 function runNextSync() {
