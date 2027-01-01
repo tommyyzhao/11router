@@ -83,8 +83,12 @@ export function liftThinkingBlocks(target) {
   if (!sawThinking) return target;
   const next = { ...target, content: text };
   if (thinkingText) {
-    next.reasoning_content =
-      (typeof target.reasoning_content === "string" ? target.reasoning_content : "") + thinkingText;
+    // Only set reasoning_content when not already populated. Mistral sends
+    // thinking exclusively inside content blocks (never as a native
+    // reasoning_content field), so an existing value means another lift pass
+    // already extracted the same text — appending would double it.
+    const existing = typeof target.reasoning_content === "string" ? target.reasoning_content : "";
+    if (!existing) next.reasoning_content = thinkingText;
   }
   return next;
 }

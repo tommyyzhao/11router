@@ -241,7 +241,13 @@ export function createSSEStream(options = {}) {
                     fieldsInjected = true;
                   }
                   if (liftAliases && choice?.delta) {
-                    const lifted = liftThinkingBlocks(liftReasoningAliases(choice.delta));
+                    // Order matters: liftThinkingBlocks first converts Mistral
+                    // content-block arrays into reasoning_content + string content.
+                    // liftReasoningAliases then sees reasoning_content already set
+                    // and returns early. The reverse order double-extracts the same
+                    // thinking text (aliases reads the content array, then
+                    // liftThinkingBlocks appends it again to reasoning_content).
+                    const lifted = liftReasoningAliases(liftThinkingBlocks(choice.delta));
                     if (lifted !== choice.delta) {
                       choice.delta = lifted;
                       fieldsInjected = true;
