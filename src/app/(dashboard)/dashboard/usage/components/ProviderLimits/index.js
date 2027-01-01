@@ -1130,6 +1130,15 @@ export default function ProviderLimits() {
 
           // Use table layout for all providers
           const isInactive = conn.isActive === false;
+          // Same effectiveStatus logic as ConnectionRow: treat "unavailable" as
+          // "active" when no model lock cooldown is in effect (stale error from
+          // a since-reset limit should not pin the badge red forever).
+          const hasActiveLock = Object.entries(conn)
+            .filter(([k]) => k.startsWith("modelLock_"))
+            .some(([, v]) => v && new Date(v).getTime() > Date.now());
+          const effectiveStatus = (conn.testStatus === "unavailable" && !hasActiveLock)
+            ? "active"
+            : conn.testStatus;
           const isCodex = conn.provider === "codex";
           const claudeReset = conn.provider === "claude" ? quota?.raw?.resetCredits : null;
           const resetLabel = isCodex ? "Codex reset credit" : "Claude limit reset";
@@ -1189,14 +1198,14 @@ export default function ProviderLimits() {
                             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                               isInactive
                                 ? "bg-surface-2 text-text-muted"
-                                : conn.testStatus === "active" || conn.testStatus === "success"
+                                : effectiveStatus === "active" || effectiveStatus === "success"
                                   ? "bg-green-500/10 text-green-700 dark:text-green-400"
-                                  : conn.testStatus === "error" || conn.testStatus === "expired" || conn.testStatus === "unavailable"
+                                  : effectiveStatus === "error" || effectiveStatus === "expired" || effectiveStatus === "unavailable"
                                     ? "bg-red-500/10 text-red-600 dark:text-red-400"
                                     : "bg-surface-2 text-text-muted"
                             }`}
                           >
-                            {isInactive ? "disabled" : conn.testStatus || "unknown"}
+                            {isInactive ? "disabled" : effectiveStatus || "unknown"}
                           </span>
                           {conn.providerSpecificData?.profileArn && (
                             <button
