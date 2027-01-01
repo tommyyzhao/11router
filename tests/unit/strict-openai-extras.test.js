@@ -27,6 +27,30 @@ describe("stripStrictOpenAiExtras", () => {
     expect(stripStrictOpenAiExtras(null)).toBe(null);
     expect(stripStrictOpenAiExtras(undefined)).toBe(undefined);
   });
+
+  it("preserves metadata for Mistral (call_source budget routing)", () => {
+    const body = {
+      model: "mistral-5-nano",
+      messages: [{ role: "user", content: "ok" }],
+      store: false,
+      metadata: { call_source: "api" },
+      max_tokens: 16,
+    };
+    const out = stripStrictOpenAiExtras(body, "mistral");
+    expect(out.store).toBeUndefined(); // store still stripped
+    expect(out.metadata).toEqual({ call_source: "api" }); // metadata preserved
+    expect(out.max_tokens).toBe(16);
+  });
+
+  it("still strips metadata for non-Mistral providers", () => {
+    const body = {
+      model: "gpt-6-luna",
+      messages: [{ role: "user", content: "ok" }],
+      metadata: { call_source: "api" },
+    };
+    const out = stripStrictOpenAiExtras(body, "openai");
+    expect(out.metadata).toBeUndefined();
+  });
 });
 
 describe("combo schema-reject fallback classification", () => {

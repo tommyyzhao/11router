@@ -63,8 +63,9 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
   const requestStartTime = Date.now();
   // Drop client-only OpenAI extras (store/metadata) that strict OpenAI-compatible
   // upstreams reject with extra_forbidden 422. Executors that need Responses
-  // store=false re-inject it after translation.
-  body = stripStrictOpenAiExtras(body);
+  // store=false re-inject it after translation. Mistral keeps metadata for
+  // call_source budget routing.
+  body = stripStrictOpenAiExtras(body, provider);
   // Stable per-session color so all lines of one CLI conversation share a tag
   const sessionSeed = (() => {
     try {
@@ -249,7 +250,7 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
   // Passthrough keeps the client shape; strip again so combo members and strict
   // chat backends never see store/metadata after translation either.
   if (translatedBody && typeof translatedBody === "object") {
-    translatedBody = stripStrictOpenAiExtras(translatedBody);
+    translatedBody = stripStrictOpenAiExtras(translatedBody, provider);
     delete translatedBody.include_reasoning;
   }
 
