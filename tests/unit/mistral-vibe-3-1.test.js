@@ -28,11 +28,10 @@ describe("mistral registry — Vibe CLI 3.1 lineup", () => {
       "codestral-latest",
       "mistral-5-nano",
       "mistral-5-flash",
-      "zai-glm-5-4",
     ]);
     expect(mistral.models.some((m) => m.id === "mistral-embed" && m.kind === "embedding")).toBe(true);
     // Retired/unused ids stay out of the registry.
-    for (const dead of ["devstral-small-latest", "mistral-vibe-cli-fast", "mistral-vibe-cli-with-tools"]) {
+    for (const dead of ["devstral-small-latest", "mistral-vibe-cli-fast", "mistral-vibe-cli-with-tools", "zai-glm-5-4"]) {
       expect(CHAT_IDS).not.toContain(dead);
     }
   });

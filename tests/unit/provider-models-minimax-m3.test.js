@@ -42,7 +42,7 @@ describe("MiniMax M3.1 Flash catalog migration", () => {
     for (const provider of ["minimax", "minimax-cn"]) {
       const models = getModelsByProviderId(provider);
       expect(models.find(model => model.id === replacements[provider]).targetFormat).toBe("claude");
-      for (const id of ["MiniMax-M2.7", "MiniMax-M2.5", "MiniMax-M2.1"]) {
+      for (const id of ["MiniMax-M2.7", "MiniMax-M2.5", "MiniMax-M2.7-highspeed", "MiniMax-M2.5-highspeed"]) {
         expect(models.some(model => model.id === id)).toBe(true);
       }
     }
